@@ -1,500 +1,474 @@
-<section class="hs-application hs-application--holodock hd-shell {{#unless canEdit}}hd-readonly{{/unless}} {{#if selectedProfile}}hd-condition-{{selectedProfile.dashboard.condition.level}}{{/if}}">
-  <div class="hs-background" aria-hidden="true"></div>
-  <div class="hs-frame" aria-hidden="true">
-    <img class="hs-frame-piece hs-frame-piece--default hs-frame-corner hs-frame-corner--top-left" src="modules/holodock/assets/frame/hs-frame-corner--top-left.svg?v=4" alt="">
-    <img class="hs-frame-piece hs-frame-piece--default hs-frame-corner hs-frame-corner--top-right" src="modules/holodock/assets/frame/hs-frame-corner--top-right.svg?v=4" alt="">
-    <img class="hs-frame-piece hs-frame-piece--default hs-frame-corner hs-frame-corner--bottom-left" src="modules/holodock/assets/frame/hs-frame-corner--bottom-left.svg?v=4" alt="">
-    <img class="hs-frame-piece hs-frame-piece--default hs-frame-corner hs-frame-corner--bottom-right" src="modules/holodock/assets/frame/hs-frame-corner--bottom-right.svg?v=4" alt="">
-    <img class="hs-frame-piece hs-frame-piece--default hs-frame-edge hs-frame-edge--left" src="modules/holodock/assets/frame/hs-frame-edge--left.svg?v=4" alt="">
-    <img class="hs-frame-piece hs-frame-piece--default hs-frame-edge hs-frame-edge--right" src="modules/holodock/assets/frame/hs-frame-edge--right.svg?v=4" alt="">
-    <img class="hs-frame-piece hs-frame-piece--default hs-frame-header" src="modules/holodock/assets/frame/hs-frame-header.svg?v=1" alt="">
-    <img class="hs-frame-piece hs-frame-piece--space-police hs-frame-corner hs-frame-corner--top-left" src="modules/holodock/assets/frame/hs-frame-corner--top-left--space-police.svg?v=1" alt="">
-    <img class="hs-frame-piece hs-frame-piece--space-police hs-frame-corner hs-frame-corner--top-right" src="modules/holodock/assets/frame/hs-frame-corner--top-right--space-police.svg?v=1" alt="">
-    <img class="hs-frame-piece hs-frame-piece--space-police hs-frame-corner hs-frame-corner--bottom-left" src="modules/holodock/assets/frame/hs-frame-corner--bottom-left--space-police.svg?v=1" alt="">
-    <img class="hs-frame-piece hs-frame-piece--space-police hs-frame-corner hs-frame-corner--bottom-right" src="modules/holodock/assets/frame/hs-frame-corner--bottom-right--space-police.svg?v=1" alt="">
-    <img class="hs-frame-piece hs-frame-piece--space-police hs-frame-edge hs-frame-edge--left" src="modules/holodock/assets/frame/hs-frame-edge--left--space-police.svg?v=1" alt="">
-    <img class="hs-frame-piece hs-frame-piece--space-police hs-frame-edge hs-frame-edge--right" src="modules/holodock/assets/frame/hs-frame-edge--right--space-police.svg?v=1" alt="">
-    <img class="hs-frame-piece hs-frame-piece--space-police hs-frame-header" src="modules/holodock/assets/frame/hs-frame-header--space-police.svg?v=1" alt="">
-  </div>
-  <div class="hs-content">
-  <header class="hd-topbar">
-    <div>
-      <p class="hd-kicker">HoloDock</p>
-      <h2>Ship Operations</h2>
-    </div>
-    <div class="hd-profile-picker">
-      <label>
-        <span>Ship Profile</span>
-        <select data-hd-profile-select {{#unless hasProfiles}}disabled{{/unless}}>
-          {{#each profiles as |profile|}}
-            <option value="{{profile.id}}" {{#if profile.isSelected}}selected{{/if}}>{{profile.name}}</option>
-          {{/each}}
-        </select>
-      </label>
-      {{#if canEdit}}
-        <button type="button" class="hd-icon-action" data-hd-action="create-profile" title="New ship profile"><i class="fa-solid fa-plus"></i></button>
-        {{#if selectedProfile}}
-          <button type="button" class="hd-icon-action" data-hd-action="profile-permissions" title="Player rights"><i class="fa-solid fa-user-shield"></i></button>
-          <button type="button" class="hd-icon-action" data-hd-action="delete-profile" title="Delete profile"><i class="fa-solid fa-trash"></i></button>
-        {{/if}}
-      {{/if}}
-    </div>
-  </header>
-
-  {{#if selectedProfile}}
-    <div class="hd-ops-layout">
-      <aside class="hd-ship-inspector" aria-label="Ship information">
-        {{#if canEdit}}
-          <details class="hd-setup-panel">
-            <summary>
-              <span><i class="fa-solid fa-gear"></i> Ship Setup</span>
-              <small>{{hdFallback selectedProfile.shipClass "Unclassified vessel"}}</small>
-            </summary>
-            <form data-hd-profile-form class="hd-inspector-form">
-              <label>
-                <span>Ship Name</span>
-                <input type="text" name="name" value="{{selectedProfile.name}}">
-              </label>
-              <label>
-                <span>Class / Type</span>
-                <input type="text" name="shipClass" value="{{selectedProfile.shipClass}}" placeholder="Unclassified vessel">
-              </label>
-              <label>
-                <span>Image Path</span>
-                <span class="hd-image-field">
-                  <input type="text" name="image" value="{{selectedProfile.image}}" placeholder="modules/holodock/assets/SpaceshipDefault.webp">
-                  <button type="button" data-hd-action="browse-image" title="Choose ship image"><i class="fa-solid fa-folder-open"></i></button>
-                </span>
-              </label>
-              <label>
-                <span>Power Capacity</span>
-                <input type="number" name="powerCapacity" value="{{selectedProfile.powerCapacity}}" min="0" step="1" placeholder="0 for untracked">
-              </label>
-              <button type="submit" class="hd-primary-action"><i class="fa-solid fa-floppy-disk"></i> Save Ship</button>
-            </form>
-          </details>
-        {{else}}
-          <div class="hd-inspector-readout">
-            <p class="hd-kicker">Active Vessel</p>
-            <h3>{{selectedProfile.name}}</h3>
-            <span>{{hdFallback selectedProfile.shipClass "Unclassified vessel"}}</span>
-          </div>
-        {{/if}}
-
-        <section class="hd-inspector-section hd-ship-vitals">
-          <div class="hd-section-heading">
-            <div>
-              <p class="hd-kicker">Operations</p>
-            </div>
-            {{#if canEdit}}
-              <button type="button" data-hd-action="create-stat" title="Add statistic"><i class="fa-solid fa-plus"></i></button>
-            {{/if}}
-          </div>
-
-          <div class="hd-vital-grid {{#if selectedProfile.dashboard.hasAlerts}}has-alerts{{/if}}">
-            {{#each selectedProfile.dashboard.tiles as |tile|}}
-              <button type="button" class="hd-vital-card {{tile.stateClass}} {{#if tile.page}}is-clickable{{/if}} {{#if tile.isActive}}is-active{{/if}}" {{#if tile.page}}data-hd-page="{{tile.page}}"{{/if}}>
-                <i class="fa-solid {{tile.icon}}"></i>
-                <span>{{tile.label}}</span>
-                <strong>{{tile.value}}</strong>
-                <small>{{tile.note}}</small>
-              </button>
-            {{/each}}
-          </div>
-
-          {{#if selectedProfile.hasAdditionalStats}}
-            <div class="hd-inspector-stats">
-              {{#each selectedProfile.additionalStats as |stat|}}
-                <article class="hd-inspector-stat">
-                  <span>{{stat.label}}</span>
-                  <strong>{{stat.value}}</strong>
-                  {{#if stat.note}}<small>{{stat.note}}</small>{{/if}}
-                  {{#if ../canEdit}}
-                    <div class="hd-compact-actions">
-                      <button type="button" data-hd-edit-stat="{{stat.id}}" title="Edit statistic"><i class="fa-solid fa-pen-to-square"></i></button>
-                      <button type="button" data-hd-delete-stat="{{stat.id}}" title="Delete statistic"><i class="fa-solid fa-trash"></i></button>
-                    </div>
-                  {{/if}}
-                </article>
-              {{/each}}
-            </div>
-          {{else}}
-            <p class="hd-muted">No additional ship stats configured.</p>
-          {{/if}}
-        </section>
-      </aside>
-
-      <main class="hd-command-deck">
-        <svg class="hd-link-layer" data-hd-link-lines aria-hidden="true"></svg>
-
-        <section class="hd-command-header">
-          <div>
-            <p class="hd-kicker">Active Vessel</p>
-            <h1>{{selectedProfile.name}}</h1>
-            <span>{{hdFallback selectedProfile.shipClass "Unclassified vessel"}}</span>
-          </div>
-          <div class="hd-condition-badge {{selectedProfile.dashboard.condition.level}}">
-            <i class="fa-solid {{selectedProfile.dashboard.condition.icon}}"></i>
-            <span>{{selectedProfile.dashboard.condition.label}}</span>
-            <small>{{selectedProfile.dashboard.condition.note}}</small>
-          </div>
-          {{#unless isOverview}}
-            <button type="button" class="hd-overview-return" data-hd-page="overview"><i class="fa-solid fa-arrow-left"></i> Overview</button>
-          {{/unless}}
-        </section>
-
-        {{#if isOverview}}
-          <section class="hd-page hd-overview-page">
-            <div class="hd-hero-ship">
-              <div class="hd-ship-image-wrap" data-hd-ship-map>
-                <img src="{{selectedProfile.image}}" alt="{{selectedProfile.name}}" onerror="this.src='modules/holodock/assets/SpaceshipDefault.webp'">
-                {{#each selectedProfile.slots as |slot|}}
-                  {{#if slot.hasAnchor}}
-                    <button type="button" class="hd-anchor-pin {{slot.pinStateClass}} {{#if slot.isSelectedEquipment}}is-selected{{/if}}" data-hd-anchor-slot="{{slot.id}}" data-hd-anchor-state="{{slot.pinStateClass}}" data-hd-anchor-x="{{slot.anchorX}}" data-hd-anchor-y="{{slot.anchorY}}" title="{{slot.label}}">
-                      <span class="sr-only">{{slot.label}}</span>
-                    </button>
-                  {{/if}}
-                {{/each}}
-              </div>
-            </div>
-          </section>
-        {{/if}}
-
-        {{#if isSystems}}
-          <section class="hd-page hd-systems-page">
-            {{#if selectedProfile.dashboard.hasSystems}}
-              <div class="hd-systems-table">
-                {{#each selectedProfile.dashboard.systems as |system|}}
-                  <article class="hd-system-row {{system.stateClass}}">
-                    <img src="{{system.itemImg}}" alt="">
-                    <div>
-                      <strong>{{system.itemName}}</strong>
-                      <small>{{system.slotLabel}} | {{system.category}}</small>
-                    </div>
-                    {{#if system.powerEnabled}}<span>{{system.powerAllocationText}}</span>{{/if}}
-                    {{#if system.durabilityEnabled}}<span>{{system.durabilityText}}</span>{{/if}}
-                    <em><i class="fa-solid {{system.icon}}"></i>{{system.state}}</em>
-                  </article>
-                {{/each}}
-              </div>
-            {{else}}
-              <p class="hd-muted">No installed ship systems yet.</p>
-            {{/if}}
-          </section>
-        {{/if}}
-
-        {{#if isEquipment}}
-          <section class="hd-page hd-equipment-page">
-            {{#if selectedProfile.hasSelectedEquipment}}
-              <article class="hd-equipment-editor">
-                <header>
-                  <img src="{{selectedProfile.selectedEquipmentSlot.item.img}}" alt="">
-                  <div>
-                    <p class="hd-kicker">{{selectedProfile.selectedEquipmentSlot.category}}</p>
-                    <h3>{{selectedProfile.selectedEquipmentSlot.item.name}}</h3>
-                  </div>
-                </header>
-
-                {{#if selectedProfile.selectedEquipmentSlot.item.description}}
-                  <div class="hd-item-description">{{{selectedProfile.selectedEquipmentSlot.item.description}}}</div>
-                {{/if}}
-
-                <div class="hd-editor-grid">
-                  {{#if selectedProfile.selectedEquipmentSlot.item.equipment.durability.enabled}}
-                    <section title="A player needs to be a Trusted Player for activation to impact durability.">
-                      <span>Durability</span>
-                      <strong>{{selectedProfile.selectedEquipmentSlot.item.equipment.durability.value}} / {{selectedProfile.selectedEquipmentSlot.item.equipment.durability.max}}</strong>
-                      <small>{{selectedProfile.selectedEquipmentSlot.item.equipment.durability.state}}</small>
-                    </section>
-                  {{/if}}
-                  {{#if selectedProfile.selectedEquipmentSlot.item.equipment.power.enabled}}
-                    <section>
-                      <span>Power Allocation</span>
-                      <strong>{{selectedProfile.selectedEquipmentSlot.item.equipment.power.allocationText}}</strong>
-                      <small>{{selectedProfile.selectedEquipmentSlot.item.equipment.power.state}}</small>
-                      <div class="hd-power-meter" aria-hidden="true">
-                        <span style="width: {{selectedProfile.selectedEquipmentSlot.item.equipment.power.allocationPercent}}%"></span>
-                      </div>
-                    </section>
-                  {{/if}}
-                  {{#if selectedProfile.selectedEquipmentSlot.item.equipment.activation.enabled}}
-                    <section>
-                      <span>Activation</span>
-                      <strong>{{selectedProfile.selectedEquipmentSlot.item.equipment.activation.label}}</strong>
-                      <small>{{hdFallback selectedProfile.selectedEquipmentSlot.item.equipment.activation.blockedReason "Ready"}}</small>
-                      {{#if selectedProfile.selectedEquipmentSlot.item.equipment.activation.resourceCost}}<small>Cost: {{selectedProfile.selectedEquipmentSlot.item.equipment.activation.resourceCost}}</small>{{/if}}
-                      {{#if selectedProfile.selectedEquipmentSlot.item.equipment.activation.durabilityCost}}<small>Durability cost: {{selectedProfile.selectedEquipmentSlot.item.equipment.activation.durabilityCost}}</small>{{/if}}
-                      {{#if selectedProfile.selectedEquipmentSlot.item.equipment.activation.cooldown}}<small>Cooldown: {{selectedProfile.selectedEquipmentSlot.item.equipment.activation.cooldown}} rounds</small>{{/if}}
-                      {{#if selectedProfile.selectedEquipmentSlot.item.equipment.activation.cooldownText}}<small>{{selectedProfile.selectedEquipmentSlot.item.equipment.activation.cooldownText}}</small>{{/if}}
-                    </section>
-                  {{/if}}
-                </div>
-
-                <footer class="hd-equipment-actions">
-                  {{#if canActivateSystems}}
-                  {{#if selectedProfile.selectedEquipmentSlot.item.equipment.activation.enabled}}
-                    <section class="hd-action-group hd-action-primary">
-                      <span>Activation</span>
-                      <button type="button" class="hd-primary-action {{#if selectedProfile.selectedEquipmentSlot.item.equipment.activation.isBlocked}}is-blocked{{/if}}" data-hd-activate-equipment="{{selectedProfile.selectedEquipmentSlot.id}}" {{#if selectedProfile.selectedEquipmentSlot.item.equipment.activation.isBlocked}}disabled{{/if}}>
-                        <i class="fa-solid fa-bolt"></i>
-                        {{selectedProfile.selectedEquipmentSlot.item.equipment.activation.label}}
-                      </button>
-                    </section>
-                  {{/if}}
-                  {{/if}}
-                  {{#if canEdit}}
-                    {{#if selectedProfile.selectedEquipmentSlot.item.equipment.power.enabled}}
-                      <section class="hd-action-group">
-                        <span>Power</span>
-                        <label class="hd-inline-field">
-                          <small>Allocated</small>
-                          <input class="hd-direct-input" type="number" min="0" step="1" value="{{selectedProfile.selectedEquipmentSlot.item.equipment.power.allocated}}" data-hd-power-allocation="{{selectedProfile.selectedEquipmentSlot.id}}" title="Power allocation">
-                        </label>
-                        {{#if selectedProfile.selectedEquipmentSlot.item.equipment.power.isOffline}}
-                          <button type="button" data-hd-power-toggle="{{selectedProfile.selectedEquipmentSlot.id}}" data-hd-power-online="true"><i class="fa-solid fa-power-off"></i> Online</button>
-                        {{else}}
-                          <button type="button" data-hd-power-toggle="{{selectedProfile.selectedEquipmentSlot.id}}" data-hd-power-online="false"><i class="fa-solid fa-power-off"></i> Offline</button>
-                        {{/if}}
-                      </section>
-                    {{/if}}
-                    {{#if selectedProfile.selectedEquipmentSlot.item.equipment.durability.enabled}}
-                      <section class="hd-action-group">
-                        <span>Integrity</span>
-                        <label class="hd-inline-field" title="A player needs to be a Trusted Player for activation to impact durability.">
-                          <small>Current of {{selectedProfile.selectedEquipmentSlot.item.equipment.durability.max}}</small>
-                          <input class="hd-direct-input" type="number" min="0" max="{{selectedProfile.selectedEquipmentSlot.item.equipment.durability.max}}" step="1" value="{{selectedProfile.selectedEquipmentSlot.item.equipment.durability.value}}" data-hd-durability-value="{{selectedProfile.selectedEquipmentSlot.id}}" title="A player needs to be a Trusted Player for activation to impact durability.">
-                        </label>
-                      </section>
-                    {{/if}}
-                    <section class="hd-action-group hd-action-secondary">
-                      <span>Sheet</span>
-                      <div class="hd-button-row">
-                        <button type="button" data-hd-open-item="{{selectedProfile.selectedEquipmentSlot.id}}"><i class="fa-solid fa-up-right-from-square"></i> Open</button>
-                        <button type="button" data-hd-remove-item="{{selectedProfile.selectedEquipmentSlot.id}}"><i class="fa-solid fa-xmark"></i> Remove</button>
-                      </div>
-                    </section>
-                  {{/if}}
-                </footer>
-              </article>
-            {{else}}
-              <p class="hd-muted">Select installed equipment from the right rail.</p>
-            {{/if}}
-          </section>
-        {{/if}}
-
-        {{#if isPower}}
-          <section class="hd-page hd-power-page">
-            <div class="hd-reactor-node">
-              <i class="fa-solid fa-atom"></i>
-              <span>Reactor</span>
-              <strong>{{selectedProfile.powerGrid.reactorLabel}}</strong>
-            </div>
-
-            {{#if selectedProfile.powerGrid.hasNodes}}
-              <div class="hd-power-grid">
-                {{#each selectedProfile.powerGrid.nodes as |node|}}
-                  <article class="hd-power-node {{#if node.isOffline}}is-offline{{/if}} {{#if node.isNoPower}}is-no-power{{/if}} {{#if node.isUnderpowered}}is-low-power{{/if}}">
-                    <span>{{node.category}}</span>
-                    <strong>{{node.itemName}}</strong>
-                    <small>{{node.allocationText}} | {{node.state}}</small>
-                    <div class="hd-power-meter" aria-hidden="true"><span style="width: {{node.allocationPercent}}%"></span></div>
-                    {{#if ../canEdit}}
-                      <label class="hd-inline-field">
-                        <small>Allocated</small>
-                        <input class="hd-direct-input" type="number" min="0" step="1" value="{{node.allocated}}" data-hd-power-allocation="{{node.slotId}}" title="Power allocation">
-                      </label>
-                    {{/if}}
-                  </article>
-                {{/each}}
-              </div>
-            {{else}}
-              <p class="hd-muted">No powered equipment is installed.</p>
-            {{/if}}
-          </section>
-        {{/if}}
-
-        {{#if isDamage}}
-          <section class="hd-page hd-damage-page">
-            {{#if selectedProfile.dashboard.hasSystems}}
-              <div class="hd-systems-table">
-                {{#each selectedProfile.dashboard.systems as |system|}}
-                  {{#if system.durabilityEnabled}}
-                    <article class="hd-system-row {{system.stateClass}}">
-                      <img src="{{system.itemImg}}" alt="">
-                      <div><strong>{{system.itemName}}</strong><small>{{system.slotLabel}}</small></div>
-                      <span>{{system.durabilityText}}</span>
-                      <em><i class="fa-solid {{system.icon}}"></i>{{system.state}}</em>
-                    </article>
-                  {{/if}}
-                {{/each}}
-              </div>
-            {{else}}
-              <p class="hd-muted">No tracked damage systems yet.</p>
-            {{/if}}
-          </section>
-        {{/if}}
-
-        {{#if isSpeed}}
-          <section class="hd-page hd-stat-detail-page">
-            <article class="hd-stat-detail">
-              <i class="fa-solid fa-gauge-high"></i>
-              <p class="hd-kicker">Speed</p>
-              {{#if canEdit}}
-                <section class="hd-stat-primary-field {{#unless selectedProfile.dashboard.speed.hasValue}}is-empty{{/unless}}">
-                  <span>Speed</span>
-                  <div class="hd-stat-input-row">
-                    <input type="text" value="{{selectedProfile.dashboard.speed.inputValue}}" placeholder="{{selectedProfile.dashboard.speed.value}}" data-hd-stat-key="{{selectedProfile.dashboard.speed.key}}" data-hd-stat-value="{{selectedProfile.dashboard.speed.statId}}" data-hd-stat-label="{{selectedProfile.dashboard.speed.editLabel}}" data-hd-stat-note="{{selectedProfile.dashboard.speed.note}}" title="Speed">
-                    <button type="button" data-hd-unset-stat="{{selectedProfile.dashboard.speed.key}}" title="Unset speed"><i class="fa-solid fa-xmark"></i></button>
-                  </div>
-                </section>
-              {{else}}
-                {{#if selectedProfile.dashboard.speed.hasValue}}
-                  <section class="hd-stat-primary-field">
-                    <span>Speed</span>
-                    <strong>{{selectedProfile.dashboard.speed.value}}</strong>
-                  </section>
-                {{/if}}
-              {{/if}}
-              <div class="hd-stat-detail-grid">
-                {{#each selectedProfile.dashboard.speed.metrics as |metric|}}
-                  {{#if ../canEdit}}
-                    <section class="{{#unless metric.hasValue}}is-empty{{/unless}}">
-                      <span>{{metric.label}}</span>
-                      <div class="hd-stat-input-row">
-                        <input type="text" value="{{metric.inputValue}}" placeholder="{{metric.value}}" data-hd-stat-key="{{metric.key}}" data-hd-stat-value="{{metric.statId}}" data-hd-stat-label="{{metric.editLabel}}" data-hd-stat-note="{{metric.note}}" title="{{metric.label}}">
-                        <button type="button" data-hd-unset-stat="{{metric.key}}" title="Unset {{metric.label}}"><i class="fa-solid fa-xmark"></i></button>
-                      </div>
-                    </section>
-                  {{else}}
-                    {{#if metric.hasValue}}
-                      <section>
-                        <span>{{metric.label}}</span>
-                        <strong>{{metric.value}}</strong>
-                      </section>
-                    {{/if}}
-                  {{/if}}
-                {{/each}}
-              </div>
-              <p class="hd-muted">Track cruise speed, maximum speed, and thrust.</p>
-            </article>
-          </section>
-        {{/if}}
-
-        {{#if isCapacity}}
-          <section class="hd-page hd-stat-detail-page">
-            <article class="hd-stat-detail">
-              <i class="fa-solid fa-users"></i>
-              <p class="hd-kicker">Capacity</p>
-              {{#if canEdit}}
-                <section class="hd-stat-primary-field {{#unless selectedProfile.dashboard.capacity.hasValue}}is-empty{{/unless}}">
-                  <span>Capacity</span>
-                  <div class="hd-stat-input-row">
-                    <input type="text" value="{{selectedProfile.dashboard.capacity.inputValue}}" placeholder="{{selectedProfile.dashboard.capacity.value}}" data-hd-stat-key="{{selectedProfile.dashboard.capacity.key}}" data-hd-stat-value="{{selectedProfile.dashboard.capacity.statId}}" data-hd-stat-label="{{selectedProfile.dashboard.capacity.editLabel}}" data-hd-stat-note="{{selectedProfile.dashboard.capacity.note}}" title="Capacity">
-                    <button type="button" data-hd-unset-stat="{{selectedProfile.dashboard.capacity.key}}" title="Unset capacity"><i class="fa-solid fa-xmark"></i></button>
-                  </div>
-                </section>
-              {{else}}
-                {{#if selectedProfile.dashboard.capacity.hasValue}}
-                  <section class="hd-stat-primary-field">
-                    <span>Capacity</span>
-                    <strong>{{selectedProfile.dashboard.capacity.value}}</strong>
-                  </section>
-                {{/if}}
-              {{/if}}
-              <div class="hd-stat-detail-grid">
-                {{#each selectedProfile.dashboard.capacity.metrics as |metric|}}
-                  {{#if ../canEdit}}
-                    <section class="{{#unless metric.hasValue}}is-empty{{/unless}}">
-                      <span>{{metric.label}}</span>
-                      <div class="hd-stat-input-row">
-                        <input type="text" value="{{metric.inputValue}}" placeholder="{{metric.value}}" data-hd-stat-key="{{metric.key}}" data-hd-stat-value="{{metric.statId}}" data-hd-stat-label="{{metric.editLabel}}" data-hd-stat-note="{{metric.note}}" title="{{metric.label}}">
-                        <button type="button" data-hd-unset-stat="{{metric.key}}" title="Unset {{metric.label}}"><i class="fa-solid fa-xmark"></i></button>
-                      </div>
-                    </section>
-                  {{else}}
-                    {{#if metric.hasValue}}
-                      <section>
-                        <span>{{metric.label}}</span>
-                        <strong>{{metric.value}}</strong>
-                      </section>
-                    {{/if}}
-                  {{/if}}
-                {{/each}}
-              </div>
-              <p class="hd-muted">Track crew, berths, cargo capacity, and life support.</p>
-            </article>
-          </section>
-        {{/if}}
-
-      </main>
-
-      <aside class="hd-equipment-sidebar" aria-label="Equipment management">
-        <div class="hd-equipment-sidebar-header">
-          <div>
-            <p class="hd-kicker">Equipment</p>
-            <strong>{{selectedProfile.dashboard.equippedSlots}} installed</strong>
-          </div>
-          {{#if canEdit}}
-            <button type="button" data-hd-action="create-slot" title="Add slot"><i class="fa-solid fa-plus"></i></button>
-          {{/if}}
-        </div>
-
-        <div class="hd-equipment-category-list hd-slot-rail">
-          {{#each selectedProfile.equipmentCategories as |group|}}
-            <details class="hd-equipment-category" open>
-              <summary>
-                <span>{{group.category}}</span>
-                <strong>{{group.equippedCount}} / {{group.count}}</strong>
-              </summary>
-              <div>
-                {{#each group.slots as |slot|}}
-                  <article class="hd-equipment-entry {{slot.statusClass}} {{#if slot.isSelectedEquipment}}is-selected{{/if}} {{#if slot.item}}is-filled{{else}}is-empty{{/if}}" data-hd-slot-id="{{slot.id}}" data-hd-slot-card="{{slot.id}}" title="{{slot.statusLabel}}">
-                    <button type="button" data-hd-select-equipment="{{slot.id}}">
-                      {{#if slot.item}}
-                        <img src="{{slot.item.img}}" alt="">
-                      {{else}}
-                        <i class="fa-solid fa-plus"></i>
-                      {{/if}}
-                      <span>
-                        <strong>{{#if slot.item}}{{slot.item.name}}{{else}}{{slot.label}}{{/if}}</strong>
-                        {{#if slot.item}}
-                          {{#if slot.item.status}}<small>{{slot.item.status}}</small>{{/if}}
-                        {{else}}
-                          <small>Empty slot</small>
-                        {{/if}}
-                      </span>
-                    </button>
-                    {{#if ../../canEdit}}
-                      <details class="hd-entry-menu">
-                        <summary title="More actions"><i class="fa-solid fa-ellipsis"></i></summary>
-                        <div>
-                          <button type="button" data-hd-browse-equipment="{{slot.id}}"><i class="fa-solid fa-list-check"></i> Choose</button>
-                          <button type="button" data-hd-link-slot="{{slot.id}}"><i class="fa-solid fa-location-dot"></i> Link</button>
-                          {{#if slot.hasAnchor}}<button type="button" data-hd-clear-link="{{slot.id}}"><i class="fa-solid fa-link-slash"></i> Clear Link</button>{{/if}}
-                          <button type="button" data-hd-edit-slot="{{slot.id}}"><i class="fa-solid fa-pen-to-square"></i> Edit Slot</button>
-                          <button type="button" data-hd-delete-slot="{{slot.id}}"><i class="fa-solid fa-trash"></i> Delete Slot</button>
-                        </div>
-                      </details>
-                    {{/if}}
-                  </article>
-                {{/each}}
-              </div>
-            </details>
-          {{/each}}
-        </div>
-      </aside>
-    </div>
-
-  {{else}}
-    <div class="hd-empty">
-      <i class="fas fa-rocket"></i>
-      {{#if canEdit}}
-        <p>Create a ship profile to start assigning equipment.</p>
+{{#*inline "hdStat"}}
+  <div class="hd-stat-row">
+    <label>
+      <span>{{hdT label}}</span>
+      {{#if @root.canEdit}}
+        <input type="text" value="{{inputValue}}" placeholder="{{hdT 'Unset'}}" data-hd-stat-key="{{key}}" data-hd-stat-value="{{statId}}" data-hd-stat-label="{{editLabel}}">
       {{else}}
-        <p>No ship loadouts are available yet.</p>
+        <strong>{{value}}</strong>
       {{/if}}
+      {{#if stat.note}}<small>{{stat.note}}</small>{{/if}}
+    </label>
+    {{#if @root.canEdit}}{{#if statId}}
+      <button type="button" data-hd-unset-stat="{{key}}" aria-label="{{hdT 'Clear value'}}" title="{{hdT 'Clear value'}}"><i class="fa-solid fa-eraser" aria-hidden="true"></i></button>
+    {{/if}}{{/if}}
+  </div>
+{{/inline}}
+
+{{#*inline "hdReactorDial"}}
+  <svg class="hd-reactor-dial" viewBox="0 0 180 180" aria-hidden="true">
+    <path class="hd-reactor-track" d="M 28,133 A 76,76 0 1 1 152,133" pathLength="100"/>
+    {{#if power.hasCapacity}}
+      <path class="hd-reactor-fill" d="M 28,133 A 76,76 0 1 1 152,133" pathLength="100" stroke-dasharray="{{powerGrid.percent}} 100"/>
+      <path class="hd-reactor-ticks" d="M 36,127 A 66,66 0 1 1 144,127" pathLength="100" stroke-dasharray="0.7 4.26"/>
+    {{/if}}
+    <path class="hd-reactor-index" d="M 80,147 H 100 M 85,153 H 95"/>
+  </svg>
+{{/inline}}
+
+{{#*inline "hdPower"}}
+  {{#with item.equipment.power}}
+    <div class="hd-system-metric {{statusClass}}" data-hd-feedback="power-{{../id}}" data-hd-feedback-value="{{allocated}}:{{online}}">
+      <div class="hd-power-heading">
+        <span>{{hdT 'Power'}} <small>{{hdT state}}</small></span>
+        {{#if @root.canEdit}}
+          <label class="hd-inline-number">
+            <input type="number" min="0" step="1" value="{{allocated}}" data-hd-power-allocation="{{../id}}" aria-label="{{hdT 'Exact power allocation'}}">
+            <span title="{{hdT 'Required power'}}">/ {{draw}}</span>
+          </label>
+        {{else}}
+          <strong>{{allocationText}}</strong>
+        {{/if}}
+      </div>
+      <div class="hd-power-track" data-hd-power-track="{{allocated}}" data-hd-power-required="{{draw}}" data-hd-power-max="{{sliderMax}}">
+        <span class="hd-power-segments" aria-hidden="true"></span>
+        {{#if @root.canEdit}}
+          <input type="range" class="hd-power-range" min="0" max="{{sliderMax}}" step="1" value="{{allocated}}" data-hd-power-range="{{../id}}" aria-label="{{hdT 'Power allocation'}}">
+        {{/if}}
+      </div>
+      <div class="hd-power-footer">
+        {{#if @root.canEdit}}
+          <button type="button" class="hd-power-switch" data-hd-power-toggle="{{../id}}" data-hd-power-online="{{isOffline}}" role="switch" aria-checked="{{online}}" aria-label="{{hdT 'System power'}}" title="{{#if isOffline}}{{hdT 'Bring online'}}{{else}}{{hdT 'Take offline'}}{{/if}}" {{#if cannotGoOnline}}disabled{{/if}}>
+            <i class="fa-solid fa-power-off" aria-hidden="true"></i>
+            {{#if online}}{{hdT 'Online'}}{{else}}{{hdT 'Offline'}}{{/if}}
+          </button>
+        {{/if}}
+        <small class="hd-power-excess" data-hd-power-excess {{#unless hasExcess}}hidden{{/unless}}>+{{excess}} {{hdT 'above requirement'}}</small>
+      </div>
+    </div>
+  {{/with}}
+{{/inline}}
+
+{{#*inline "hdIntegrity"}}
+  {{#with item.equipment.durability}}
+    <div class="hd-system-metric {{statusClass}}" data-hd-feedback="integrity-{{../id}}" data-hd-feedback-value="{{value}}:{{max}}">
+      <header><span>{{hdT 'Integrity'}} <small>{{hdT state}}</small></span><strong>{{value}} / {{max}}</strong></header>
+      {{#if max}}<meter class="hd-meter" min="0" max="{{max}}" value="{{value}}" aria-label="{{hdT 'Integrity'}}"></meter>{{/if}}
+      {{#if @root.canEdit}}
+        <div class="hd-controls">
+          <button type="button" data-hd-durability-adjust="{{../id}}" data-hd-durability-delta="-1" aria-label="{{hdT 'Decrease integrity'}}">−</button>
+          <input type="number" min="0" max="{{max}}" step="any" value="{{value}}" data-hd-durability-value="{{../id}}" aria-label="{{hdT 'Current integrity'}}">
+          <button type="button" data-hd-durability-adjust="{{../id}}" data-hd-durability-delta="1" aria-label="{{hdT 'Increase integrity'}}">+</button>
+          <small>/ {{max}}</small>
+          <button type="button" data-hd-durability-set="{{../id}}">{{hdT 'Set integrity'}}</button>
+        </div>
+      {{/if}}
+    </div>
+  {{/with}}
+{{/inline}}
+
+{{#*inline "hdSystemName"}}
+  <button type="button" class="hd-equipment-name category-{{categoryStyle.key}}" data-hd-select-equipment="{{id}}" aria-pressed="{{isSelectedEquipment}}">
+    <img src="{{item.img}}" alt="" loading="lazy">
+    <span><strong>{{item.name}}</strong><small>{{locationLabel}}</small><small class="hd-equipment-state">{{hdT stateSummary}}</small></span>
+  </button>
+{{/inline}}
+
+{{#*inline "hdAlerts"}}
+  {{#if selectedProfile.power.isOverBudget}}
+    <div class="hd-alert critical">
+      <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+      <span>{{hdT 'Reactor overload'}} <strong>+{{selectedProfile.power.overage}}</strong></span>
+      {{#if isOverview}}<button type="button" data-hd-page="engineering">{{hdT 'Engineering'}}</button>{{/if}}
+      {{#if isEngineering}}<button type="button" data-hd-engineering-mode="power">{{hdT 'Power'}}</button>{{/if}}
     </div>
   {{/if}}
+  {{#each selectedProfile.dashboard.alerts}}
+    <div class="hd-alert {{pinStateClass}}">
+      <button type="button" data-hd-select-equipment="{{id}}">
+        <strong>{{item.name}}</strong>
+        {{#each issues}}<small class="{{tone}}">{{hdT label}}</small>{{/each}}
+        <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
+      </button>
+    </div>
+  {{/each}}
+{{/inline}}
+
+{{#*inline "hdInspector"}}
+  {{#with selectedProfile.selectedEquipmentSlot as |slot|}}
+    <aside class="hd-inspector" aria-label="{{hdT 'Equipment inspector'}}" data-hd-scroll="inspector">
+      <div class="hd-inspector-heading category-{{slot.categoryStyle.key}}">
+        <img src="{{slot.item.img}}" alt="">
+        <div>
+          <small>{{slot.locationLabel}}</small>
+          <h2>{{slot.item.name}}</h2>
+          <small>{{hdT slot.primaryState}}</small>
+        </div>
+        <button type="button" data-hd-action="clear-selection" aria-label="{{hdT 'Close inspector'}}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+      </div>
+      <div class="hd-inspector-operations">
+      {{#with slot.item.equipment as |equipment|}}
+        {{#if equipment.enabled}}
+          {{#if equipment.activation.enabled}}
+            <div class="hd-activation">
+              {{#if equipment.activation.actionType}}<small>{{equipment.activation.actionType}}</small>{{/if}}
+              {{#if equipment.activation.resourceCost}}<small>{{hdT 'Resource cost'}} · {{equipment.activation.resourceCost}}</small>{{/if}}
+              {{#if equipment.activation.durabilityCost}}<small>{{hdT 'Durability cost'}} · {{equipment.activation.durabilityCost}}</small>{{/if}}
+              {{#if equipment.activation.cooldown}}<small>{{hdT 'Cooldown (rounds)'}} · {{equipment.activation.cooldown}}</small>{{/if}}
+              {{#if equipment.activation.isCoolingDown}}
+                <div class="hd-cooldown" data-hd-cooldown="{{equipment.activation.cooldownReadyAt}}">
+                  <i class="fa-regular fa-clock" aria-hidden="true"></i>
+                  <small>{{hdT 'Cooling down'}} · <strong>{{equipment.activation.cooldownRemaining}}</strong> {{hdT 'rounds remaining'}}</small>
+                </div>
+              {{/if}}
+              {{#if @root.canActivateSystems}}
+                {{#if equipment.activation.isBlocked}}<small class="hd-activation-blocked">{{hdT equipment.activation.blockedReason}}</small>{{/if}}
+                <button type="button" class="hd-primary-action" data-hd-activate-equipment="{{slot.id}}" {{#if equipment.activation.isBlocked}}disabled{{/if}}>
+                  <i class="fa-solid fa-bolt" aria-hidden="true"></i> {{equipment.activation.label}}
+                </button>
+              {{else}}
+                <small>{{hdT 'Activation is restricted for this ship'}}</small>
+              {{/if}}
+            </div>
+          {{/if}}
+          {{#if equipment.power.enabled}}{{> hdPower slot}}{{/if}}
+          {{#if equipment.durability.enabled}}{{> hdIntegrity slot}}{{/if}}
+        {{/if}}
+      {{/with}}
+      </div>
+      {{#if slot.item.equipment.hasTags}}<small>{{slot.item.equipment.tagsText}}</small>{{/if}}
+      {{#if slot.item.description}}
+        <details data-hd-disclosure="description-{{slot.id}}">
+          <summary>{{hdT 'Description'}}</summary>
+          <div class="hd-item-description">{{{slot.item.description}}}</div>
+        </details>
+      {{/if}}
+      {{#if @root.isLoadout}}
+        {{#if slot.description}}<small class="hd-slot-note">{{slot.description}}</small>{{/if}}
+        {{#if slot.hasCompatibilityRules}}<small class="hd-slot-note">{{slot.compatibilitySummary}}</small>{{/if}}
+      {{/if}}
+      <div class="hd-controls hd-inspector-management">
+        {{#unless slot.item.missing}}
+          <button type="button" data-hd-open-item="{{slot.id}}">{{hdT 'Item sheet'}}</button>
+          {{#if @root.canEdit}}<button type="button" data-hd-configure-item="{{slot.id}}">{{hdT 'Configure equipment'}}</button>{{/if}}
+        {{/unless}}
+        {{#if @root.isLoadout}}{{#if @root.canEdit}}
+          <button type="button" data-hd-remove-item="{{slot.id}}">{{hdT 'Remove equipment'}}</button>
+        {{/if}}{{/if}}
+      </div>
+    </aside>
+  {{/with}}
+{{/inline}}
+
+<section data-holosuite-branding="holodock" class="hd-app">
+  <div class="hd-backdrop" aria-hidden="true"></div>
+  <div class="hd-window-frame" aria-hidden="true"></div>
+  <div class="hd-content">
+    <header class="hd-topbar">
+      <div class="hd-vessel">
+        <div class="hd-brand"><span data-holosuite-brand-icon></span><span data-holosuite-brand-name>HoloDock</span></div>
+        <h1 title="{{selectedProfile.name}}">{{#if selectedProfile}}{{selectedProfile.name}}{{else}}{{hdT 'No available ship profiles'}}{{/if}}</h1>
+      </div>
+      {{#if selectedProfile}}
+        <button type="button" data-hd-open-ship-picker aria-haspopup="dialog">
+          <i class="fa-solid fa-shuttle-space" aria-hidden="true"></i> {{hdT 'Switch ship'}}
+        </button>
+      {{/if}}
+      {{#with selectedProfile.dashboard.condition}}
+        <span class="hd-condition {{level}}" title="{{hdT note}}"><i class="fa-solid {{icon}}" aria-hidden="true"></i> {{hdT label}}</span>
+      {{/with}}
+      {{#if selectedProfile}}
+        <nav aria-label="{{hdT 'Ship operations'}}">
+          {{#each pages}}
+            <button type="button" data-hd-page="{{id}}" {{#if isActive}}aria-current="page"{{/if}}><i class="{{icon}}" aria-hidden="true"></i> {{hdT label}}</button>
+          {{/each}}
+        </nav>
+      {{/if}}
+      <div class="hd-controls hd-header-actions">
+        {{#if canEdit}}
+          {{#if selectedProfile}}
+            <button type="button" data-hd-action="configure-profile" title="{{hdT 'Configure ship'}}" aria-label="{{hdT 'Configure ship'}}"><i class="fa-solid fa-gear" aria-hidden="true"></i></button>
+          {{else}}
+            <button type="button" data-hd-action="create-profile">{{hdT 'New ship profile'}}</button>
+          {{/if}}
+        {{/if}}
+        <button type="button" data-hd-action="close" aria-label="{{hdT 'Close HoloDock'}}" title="{{hdT 'Close HoloDock'}}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+      </div>
+    </header>
+
+    {{#if selectedProfile}}
+      <main class="hd-workspace" data-hd-scroll="workspace">
+        {{#if isOverview}}
+          {{#if selectedProfile.hasAlerts}}
+            <details class="hd-alerts" data-hd-disclosure="alerts">
+              <summary>
+                <i class="fa-solid {{selectedProfile.dashboard.condition.icon}}" aria-hidden="true"></i>
+                <strong>{{hdT selectedProfile.dashboard.condition.label}}</strong>
+                <span>{{selectedProfile.noticeCount}} {{hdT 'System notices'}}</span>
+                {{#if selectedProfile.power.isOverBudget}}
+                  <span class="critical"> · {{hdT 'Reactor overload'}}</span>
+                {{else}}
+                  {{#with selectedProfile.urgentAlert}}
+                    <span class="{{pinStateClass}}"> · {{item.name}} · {{hdT issues.[0].label}}</span>
+                  {{/with}}
+                {{/if}}
+              </summary>
+              {{> hdAlerts}}
+            </details>
+          {{/if}}
+          <section class="hd-overview" data-hd-layout="projection">
+            <div class="hd-projection {{#if selectedProfile.selectedEquipmentSlot}}has-selection{{/if}}">
+              <div class="hd-ship-map {{#if canEdit}}can-drag-pins{{/if}}" data-hd-ship-map>
+                <svg class="hd-link-layer" data-hd-link-lines aria-hidden="true"></svg>
+                <img src="{{selectedProfile.image}}" alt="{{selectedProfile.name}}" onerror="this.onerror=null;this.src='modules/holodock/assets/ship-projection.svg'">
+                {{#each selectedProfile.slots}}
+                  {{#if showAnchor}}
+                    <button type="button" class="hd-anchor-pin {{pinStateClass}} category-{{categoryStyle.key}}" data-hd-anchor-slot="{{id}}" data-hd-anchor-state="{{pinStateClass}}" data-hd-anchor-x="{{anchorX}}" data-hd-anchor-y="{{anchorY}}" aria-pressed="{{isSelectedEquipment}}" aria-label="{{projectionLabel}} · {{hdT stateSummary}}" title="{{projectionLabel}} · {{hdT stateSummary}}">
+                      <span class="hd-pin-marker" aria-hidden="true"></span>
+                    </button>
+                    <button type="button" class="hd-callout {{pinStateClass}} category-{{categoryStyle.key}}" data-hd-callout="{{id}}" {{#with labelPosition}}data-hd-label-x="{{x}}" data-hd-label-y="{{y}}"{{/with}} aria-pressed="{{isSelectedEquipment}}" title="{{projectionLabel}} · {{hdT stateSummary}}" hidden>
+                      <i class="fa-solid {{#if item}}{{categoryStyle.icon}}{{else}}fa-plus{{/if}}" aria-hidden="true"></i>
+                      <span><strong>{{projectionLabel}}</strong><small>{{hdT primaryState}}</small></span>
+                    </button>
+                  {{/if}}
+                {{/each}}
+                <div class="hd-projection-caption">
+                  {{#if selectedProfile.shipClass}}<small>{{selectedProfile.shipClass}}</small>{{/if}}
+                  <p data-hd-placement-note hidden>{{hdT 'Click the schematic to place the hardpoint or press Escape to cancel'}}</p>
+                </div>
+              </div>
+              <div class="hd-projection-controls">
+                {{#if selectedProfile.installedSlots}}
+                  <select data-hd-equipment-select aria-label="{{hdT 'Inspect equipment'}}">
+                    <option value="">{{hdT 'Inspect equipment'}}</option>
+                    {{#each selectedProfile.installedSlots}}<option value="{{id}}" {{#if isSelectedEquipment}}selected{{/if}}>{{item.name}} · {{label}}</option>{{/each}}
+                  </select>
+                {{else}}
+                  <button type="button" data-hd-page="loadout">{{hdT 'View loadout'}}</button>
+                {{/if}}
+                <button type="button" data-hd-action="return-loadout" hidden>{{hdT 'Return to loadout'}}</button>
+                {{#if canEdit}}<button type="button" class="hd-add-stat" data-hd-action="create-stat" aria-label="{{hdT 'Add statistic'}}" title="{{hdT 'Add statistic'}}"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>{{/if}}
+              </div>
+            </div>
+          </section>
+
+          <section class="hd-telemetry" aria-label="{{hdT 'Ship telemetry'}}">
+            <button type="button" data-hd-page="engineering" data-hd-page-mode="power" class="hd-telemetry-instrument hd-reactor-telemetry {{#if selectedProfile.power.isOverBudget}}critical{{/if}}">
+              {{> hdReactorDial selectedProfile}}
+              <span class="hd-instrument-label">{{hdT 'Reactor'}}</span>
+              <strong>{{selectedProfile.power.used}}{{#if selectedProfile.power.hasCapacity}} <small>/ {{selectedProfile.power.capacity}}</small>{{/if}}</strong>
+              <small>{{#if selectedProfile.power.isOverBudget}}{{hdT 'Reactor overload'}}{{else}}{{hdT 'Online draw'}}{{/if}}</small>
+            </button>
+            <button type="button" data-hd-page="engineering" data-hd-page-mode="diagnostics" class="hd-telemetry-instrument hd-online-telemetry">
+              <span><i class="fa-solid fa-power-off" aria-hidden="true"></i> {{hdT 'Online systems'}}</span>
+              <strong>{{selectedProfile.dashboard.onlineSystems}} / {{selectedProfile.dashboard.poweredSystems}}</strong>
+              <span class="hd-segments" aria-hidden="true">{{#each selectedProfile.powerGrid.segments}}<i style="--hd-fill: {{fill}}%"></i>{{/each}}</span>
+            </button>
+            <button type="button" data-hd-page="engineering" data-hd-page-mode="integrity" class="hd-telemetry-instrument {{#if selectedProfile.dashboard.damagedSystems}}hd-warning-telemetry{{/if}} {{#if selectedProfile.dashboard.brokenSystems}}critical{{/if}}">
+              <span class="hd-instrument-label"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> {{hdT 'Integrity'}}</span>
+              {{#if selectedProfile.dashboard.brokenSystems}}
+                <strong>{{selectedProfile.dashboard.brokenSystems}} <small>{{hdT 'Broken'}}</small></strong>
+              {{else}}
+                {{#if selectedProfile.dashboard.damagedSystems}}
+                  <strong>{{selectedProfile.dashboard.damagedSystems}} <small>{{hdT 'Damaged'}}</small></strong>
+                {{else}}
+                  <strong>{{hdT 'Intact'}}</strong>
+                {{/if}}
+              {{/if}}
+            </button>
+            {{#each selectedProfile.telemetry}}
+              {{#if visible}}
+                <button type="button" class="hd-telemetry-instrument hd-telemetry-config hd-telemetry-{{key}}" data-hd-telemetry="{{key}}" aria-expanded="false" aria-controls="hd-telemetry-{{key}}">
+                  <span><i class="fa-solid {{icon}}" aria-hidden="true"></i> {{hdT label}}</span><strong>{{displayValue}}</strong>
+                  <i class="fa-solid fa-chevron-down hd-telemetry-chevron" aria-hidden="true"></i>
+                </button>
+              {{/if}}
+            {{/each}}
+            {{#if selectedProfile.additionalStats}}
+              <button type="button" class="hd-telemetry-instrument hd-telemetry-config" data-hd-telemetry="statistics" aria-expanded="false" aria-controls="hd-telemetry-statistics">
+                <span><i class="fa-solid fa-chart-simple" aria-hidden="true"></i> {{hdT 'Statistics'}}</span>
+                {{#each selectedProfile.statPreview}}
+                  <span class="hd-stat-preview" title="{{label}} | {{value}}"><span>{{label}}</span><strong>{{value}}</strong></span>
+                {{else}}
+                  <strong>{{selectedProfile.additionalStats.length}}</strong>
+                {{/each}}
+                <i class="fa-solid fa-chevron-down hd-telemetry-chevron" aria-hidden="true"></i>
+              </button>
+            {{/if}}
+          </section>
+          <div class="hd-telemetry-details">
+            {{#each selectedProfile.telemetry}}
+              {{#if visible}}
+                <section id="hd-telemetry-{{key}}" class="hd-telemetry-detail" data-hd-telemetry-panel="{{key}}" aria-label="{{hdT label}}" hidden>
+                  <h2>{{hdT label}}</h2>
+                  <div class="hd-telemetry-fields">
+                    {{#if showPrimary}}{{> hdStat}}{{/if}}
+                    {{#each metrics}}{{#if visible}}{{> hdStat}}{{/if}}{{/each}}
+                  </div>
+                </section>
+              {{/if}}
+            {{/each}}
+            {{#if selectedProfile.additionalStats}}
+              <section id="hd-telemetry-statistics" class="hd-telemetry-detail" data-hd-telemetry-panel="statistics" aria-label="{{hdT 'Statistics'}}" hidden>
+                <h2>{{hdT 'Statistics'}}</h2>
+                <div class="hd-telemetry-fields">
+                  {{#each selectedProfile.additionalStats}}
+                    <div class="hd-stat-row">
+                      <span>{{label}} <strong>{{value}}</strong>{{#if note}}<small>{{note}}</small>{{/if}}</span>
+                      {{#if @root.canEdit}}
+                        <button type="button" data-hd-edit-stat="{{id}}">{{hdT 'Edit'}}</button>
+                        <button type="button" data-hd-delete-stat="{{id}}">{{hdT 'Delete'}}</button>
+                      {{/if}}
+                    </div>
+                  {{/each}}
+                </div>
+              </section>
+            {{/if}}
+          </div>
+          <div class="hd-overview-inspector">{{> hdInspector}}</div>
+
+
+        {{/if}}
+
+        {{#if isEngineering}}
+          <div class="hd-engineering">
+            <section class="hd-reactor {{#unless selectedProfile.power.hasCapacity}}hd-reactor-untracked{{/unless}} {{#if selectedProfile.power.isOverBudget}}critical{{/if}}" aria-label="{{hdT 'Reactor'}}">
+              <div class="hd-reactor-core">
+                {{> hdReactorDial selectedProfile}}
+                <div><span>{{hdT 'Reactor'}}</span><strong>{{selectedProfile.power.used}}</strong>
+                  {{#if selectedProfile.power.hasCapacity}}<small>{{hdT 'Capacity'}} {{selectedProfile.power.capacity}}</small>
+                  {{else}}<small>{{hdT 'Capacity untracked'}}</small>{{/if}}
+                  {{#if selectedProfile.power.isOverBudget}}<small class="critical">{{hdT 'Reactor overload'}}</small>{{/if}}
+                </div>
+              </div>
+              <dl>
+                <div><dt>{{hdT 'Allocated'}}</dt><dd>{{selectedProfile.powerGrid.allocated}}</dd></div>
+                <div><dt>{{hdT 'Online draw'}}</dt><dd>{{selectedProfile.power.used}}</dd></div>
+                {{#if selectedProfile.power.hasCapacity}}<div><dt>{{hdT 'Remaining'}}</dt><dd>{{selectedProfile.power.remaining}}</dd></div>{{/if}}
+              </dl>
+              {{#if canEdit}}<button type="button" data-hd-action="configure-profile">{{hdT 'Configure reactor capacity'}}</button>{{/if}}
+            </section>
+            <section class="hd-distribution">
+              <div class="hd-modes" role="group" aria-label="{{hdT 'Engineering display'}}">
+                {{#each modes}}<button type="button" data-hd-engineering-mode="{{id}}" aria-pressed="{{isActive}}">{{hdT label}}</button>{{/each}}
+              </div>
+              {{#if showPower}}{{#if selectedProfile.power.isOverBudget}}<p class="hd-alert critical"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> {{hdT 'Reactor overload'}} +{{selectedProfile.power.overage}}</p>{{/if}}{{/if}}
+              {{#if showPower}}
+                <div class="hd-network">
+                  {{#each selectedProfile.powerGrid.groups}}
+                    <section class="hd-branch">
+                      <h2>{{category}} <small>{{hdT 'Online draw'}} {{draw}}</small></h2>
+                      {{#each slots}}<article class="hd-engineering-row {{pinStateClass}}">{{> hdSystemName}}{{> hdPower}}</article>{{/each}}
+                    </section>
+                  {{else}}
+                    <p class="hd-muted">{{hdT 'No equipment requires power'}}</p>
+                  {{/each}}
+                </div>
+              {{else}}
+                {{#if showIntegrity}}
+                  {{#each selectedProfile.integritySlots}}
+                    <article class="hd-engineering-row {{pinStateClass}}">{{> hdSystemName}}{{> hdIntegrity}}</article>
+                  {{else}}
+                    <p class="hd-muted">{{hdT 'No equipment tracks durability'}}</p>
+                  {{/each}}
+                {{else}}
+                  {{#if selectedProfile.hasAlerts}}
+                    {{> hdAlerts}}
+                  {{else}}
+                    <p class="hd-diagnostics-clear"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> {{hdT 'No system notices'}}</p>
+                  {{/if}}
+                  <details data-hd-disclosure="all-systems">
+                    <summary>{{hdT 'All installed equipment'}}</summary>
+                    {{#each selectedProfile.installedSlots}}
+                      <article class="hd-engineering-row hd-diagnostics-row {{pinStateClass}}">{{> hdSystemName}}</article>
+                    {{/each}}
+                  </details>
+                {{/if}}
+              {{/if}}
+            </section>
+            {{> hdInspector}}
+          </div>
+        {{/if}}
+
+        {{#if isLoadout}}
+          <div class="hd-loadout {{#if compactLoadout}}is-compact{{/if}}">
+            <section class="hd-category-matrix-container">
+              <div class="hd-loadout-toolbar">
+                <div class="hd-modes" role="group" aria-label="{{hdT 'Loadout display'}}">
+                  <button type="button" data-hd-loadout-view="equipment" aria-pressed="{{#if compactLoadout}}false{{else}}true{{/if}}"><i class="fa-solid fa-grip" aria-hidden="true"></i> {{hdT 'Equipment'}}</button>
+                  <button type="button" data-hd-loadout-view="compact" aria-pressed="{{compactLoadout}}"><i class="fa-solid fa-list" aria-hidden="true"></i> {{hdT 'Compact'}}</button>
+                </div>
+                {{#if canEdit}}<button type="button" data-hd-action="create-slot"><i class="fa-solid fa-plus" aria-hidden="true"></i> {{hdT 'Add slot'}}</button>{{/if}}
+              </div>
+              <div class="hd-category-matrix">
+              {{#each selectedProfile.equipmentCategories}}
+                <section class="hd-category category-{{categoryStyle.key}} {{#if multiple}}has-multiple{{/if}}">
+                  <h2><i class="fa-solid {{categoryStyle.icon}}" aria-hidden="true"></i> <span>{{category}}</span> <small>{{equippedCount}} / {{count}} {{hdT 'occupied'}}</small></h2>
+                  <div class="hd-slot-list">
+                    {{#each slots}}
+                      <article class="hd-loadout-slot {{pinStateClass}} {{#unless item}}is-empty{{/unless}}" data-hd-slot-id="{{id}}" data-hd-feedback="slot-{{id}}" data-hd-feedback-value="{{itemUuid}}">
+                        {{#if item}}
+                          <button type="button" class="hd-equipment-name category-{{categoryStyle.key}}" data-hd-select-equipment="{{id}}" aria-pressed="{{isSelectedEquipment}}">
+                            <span class="hd-slot-art"><img src="{{item.img}}" alt="" loading="lazy" onerror="this.onerror=null;this.src='icons/svg/item-bag.svg'"></span>
+                            <span><strong>{{item.name}}</strong><small>{{label}}</small><small class="hd-equipment-state" title="{{hdT stateSummary}}">{{hdT primaryState}}</small></span>
+                          </button>
+                          <div class="hd-slot-readouts">
+                            {{#if item.equipment.power.enabled}}<small title="{{hdT 'Power'}}"><i class="fa-solid fa-bolt" aria-hidden="true"></i><span class="hd-sr-only">{{hdT 'Power'}}</span> {{item.equipment.power.allocationText}}</small>{{/if}}
+                            {{#if item.equipment.durability.enabled}}<small title="{{hdT 'Integrity'}}"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i><span class="hd-sr-only">{{hdT 'Integrity'}}</span> {{item.equipment.durability.value}} / {{item.equipment.durability.max}}</small>{{/if}}
+                          </div>
+                        {{else}}
+                          <div class="hd-equipment-name">
+                            <i class="fa-solid fa-plus" aria-hidden="true"></i>
+                            <span><strong>{{label}}</strong><small>{{hdT 'Empty slot'}}</small></span>
+                          </div>
+                          {{#if @root.canEquip}}<button type="button" data-hd-browse-equipment="{{id}}">{{hdT 'Choose item'}}</button>{{/if}}
+                        {{/if}}
+                        {{#unless item}}
+                          {{#if description}}<small>{{description}}</small>{{/if}}
+                          {{#if hasCompatibilityRules}}<small>{{compatibilitySummary}}</small>{{/if}}
+                        {{/unless}}
+                        {{#if @root.canEdit}}
+                          <button type="button" class="hd-slot-trigger" data-hd-slot-menu="{{id}}" aria-controls="hd-slot-menu-{{id}}" aria-expanded="false" aria-label="{{hdT 'Slot actions'}} · {{label}}" title="{{hdT 'Slot actions'}}">
+                            <i class="fa-solid fa-ellipsis" aria-hidden="true"></i>
+                          </button>
+                          <div class="hd-slot-menu" id="hd-slot-menu-{{id}}" data-hd-slot-menu-content="{{id}}" role="group" aria-label="{{hdT 'Slot actions'}} · {{label}}" hidden>
+                              {{#if item}}
+                                <button type="button" data-hd-browse-equipment="{{id}}">{{hdT 'Replace item'}}</button>
+                                {{#unless item.missing}}<button type="button" data-hd-configure-item="{{id}}">{{hdT 'Configure equipment'}}</button>{{/unless}}
+                                <button type="button" data-hd-remove-item="{{id}}">{{hdT 'Remove equipment'}}</button>
+                              {{/if}}
+                              <button type="button" data-hd-link-slot="{{id}}">{{#if hasAnchor}}{{hdT 'Move hardpoint'}}{{else}}{{hdT 'Place hardpoint'}}{{/if}}</button>
+                              <button type="button" data-hd-hardpoint-coordinates="{{id}}">{{hdT 'Hardpoint coordinates'}}</button>
+                              {{#if hasAnchor}}<button type="button" data-hd-clear-link="{{id}}">{{hdT 'Clear hardpoint'}}</button>{{/if}}
+                              <button type="button" data-hd-edit-slot="{{id}}">{{hdT 'Edit slot'}}</button>
+                              <button type="button" data-hd-delete-slot="{{id}}">{{hdT 'Delete slot'}}</button>
+                          </div>
+                        {{/if}}
+                      </article>
+                    {{/each}}
+                  </div>
+                </section>
+              {{else}}
+                <p class="hd-muted">{{hdT 'This ship has no equipment slots'}}</p>
+              {{/each}}
+              </div>
+            </section>
+            {{> hdInspector}}
+          </div>
+        {{/if}}
+      </main>
+    {{else}}
+      <div class="hd-empty"><i class="fa-solid fa-rocket" aria-hidden="true"></i><p>{{hdT 'No available ship profiles'}}</p></div>
+    {{/if}}
   </div>
-  <div class="hs-effects" aria-hidden="true"></div>
 </section>

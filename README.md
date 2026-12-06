@@ -11,7 +11,10 @@ HoloDock is a free HoloSuite module for Foundry VTT that provides a system-agnos
 - Drag regular Foundry Items onto equipment slots and convert them into tracked ship equipment.
 - Display installed item names, icons, types, descriptions, power state, durability, and activation controls.
 - Manage ship power capacity, per-system power allocation, and online/offline state.
-- Review dashboard pages for overview, systems, power grid, damage, speed, capacity, and additional stats.
+- Use **Overview** to inspect and activate equipment on the schematic, open system notices, and expand ship telemetry.
+- Use **Engineering** to check the reactor and adjust power. Switch between Power, Integrity, and Diagnostics to inspect equipment.
+- Use **Loadout** to install Foundry Items, check slot requirements, and manage the equipment and hardpoints assigned to each slot.
+- Open **Configure ship** to set ship properties, manage profiles and statistics, and edit player permissions.
 - Activate configured ship equipment from HoloDock and post activation results to chat.
 - Let players request equipment installation through chat when GM approval is needed.
 - Add a HoloDock ship equipment button to Item sheets for quick equipment setup.
@@ -30,7 +33,8 @@ Only GMs can:
 - add, edit, or delete equipment slots;
 - configure ship equipment data on Items;
 - approve player equipment install requests;
-- place or clear ship-image equipment pins.
+- place, move, or clear ship-image hardpoints;
+- adjust reactor capacity, online state, allocations, and durability directly.
 
 Per ship, GMs can also decide whether players may:
 
@@ -52,6 +56,10 @@ Install HoloDock from the Foundry VTT module installer with this manifest URL:
 ```text
 https://github.com/Thuurvdv/holodock/releases/latest/download/module.json
 ```
+
+## Verification
+
+[Operations redesign implementation and verification](docs/operations-redesign.md)
 
 ## Release
 

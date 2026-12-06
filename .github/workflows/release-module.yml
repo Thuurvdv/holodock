@@ -68,13 +68,16 @@ jobs:
 
           cp -r dist "staging/$MODULE_ID/dist"
 
-          for dir in assets styles templates; do
+          for dir in assets styles templates lang; do
             [ -d "$dir" ] && cp -r "$dir" "staging/$MODULE_ID/$dir"
           done
 
           for file in README.md LICENSE CHANGELOG.md; do
             [ -f "$file" ] && cp "$file" "staging/$MODULE_ID/$file"
           done
+
+          mkdir -p "staging/$MODULE_ID/docs"
+          cp docs/operations-redesign.md "staging/$MODULE_ID/docs/"
 
           cd staging
           zip -r "../$MODULE_ID.zip" "$MODULE_ID"

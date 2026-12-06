@@ -34,5 +34,12 @@
         "type": "module"
       }
     ]
-  }
+  },
+  "languages": [
+    {
+      "lang": "en",
+      "name": "English",
+      "path": "lang/en.json"
+    }
+  ]
 }
