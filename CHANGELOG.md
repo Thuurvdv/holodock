@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.1 - 2026-12-25
+
+- Place and move equipment hardpoints directly on the ship schematic. The manual coordinate dialog has been removed.
+- Removed unused artwork and old release archives from the repository.
+
 ## 2.0.0 - 2026-12-25
 
 ### New
