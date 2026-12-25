@@ -2251,31 +2251,6 @@ function openPermissionsDialog(profile: ShipProfile): void {
   }).render(true);
 }
 
-function openHardpointDialog(profileId: string, slot: ShipSlot): void {
-  if (!requireGM("place hardpoints")) return;
-  const position = (axis: string, value: number) => `<label>${escapeHtml(hdT(axis))}
-    <input type="number" name="${axis}" value="${value}" min="0" max="100" step="any">
-  </label>`;
-  new Dialog({
-    title: hdT("Hardpoint coordinates"),
-    content: `<form class="hd-dialog-form">
-      <p>${escapeHtml(hdT("Coordinates are percentages of the ship image, measured from its top left"))}</p>
-      ${position("X", slot.anchorX ?? 50)}
-      ${position("Y", slot.anchorY ?? 50)}
-    </form>`,
-    buttons: {
-      save: {
-        label: hdT("Save"),
-        callback: (html) => {
-          const { X, Y } = getFormValues(html);
-          if (X?.trim() && Y?.trim()) return setSlotAnchor(profileId, slot.id, Number(X), Number(Y));
-        }
-      },
-      cancel: { label: hdT("Cancel") }
-    }
-  }, { classes: ["holodock-window", "hd-dialog"], width: 400 }).render(true);
-}
-
 function openSlotDialog(slot: Partial<ShipSlot> = {}): void {
   if (!requireGM("edit equipment slots")) return;
   const profile = getSelectedProfile();
@@ -3878,12 +3853,6 @@ class HoloDockApp extends LegacyApplication {
         this.returnToLoadout = true;
         selectedPage = "overview";
         this.requestRender();
-      });
-    });
-    element.querySelectorAll<HTMLElement>("[data-hd-hardpoint-coordinates]").forEach((button) => {
-      button.addEventListener("click", () => {
-        const slot = getProfile(profileId)?.slots.find((candidate) => candidate.id === button.dataset.hdHardpointCoordinates);
-        if (slot) openHardpointDialog(profileId, slot);
       });
     });
     element.querySelectorAll<HTMLElement>("[data-hd-clear-link]").forEach((button) => {

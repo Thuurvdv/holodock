@@ -152,7 +152,7 @@
   border-color: var(--hd-button-accent);
 }
 .holodock-window:not(#_) button:disabled { opacity: .46; cursor: default; }
-.holodock-window:not(#_) button:is(.hd-btn-config,[data-hd-action=configure-profile],[data-hd-configure-item],[data-hd-edit-slot],[data-hd-edit-stat],[data-hd-hardpoint-coordinates],[data-hd-link-slot],[data-hd-durability-set]) {
+.holodock-window:not(#_) button:is(.hd-btn-config,[data-hd-action=configure-profile],[data-hd-configure-item],[data-hd-edit-slot],[data-hd-edit-stat],[data-hd-link-slot],[data-hd-durability-set]) {
   --hd-button-accent: var(--hd-telemetry-accent);
   color: var(--hd-telemetry-accent);
 }
