@@ -76,9 +76,6 @@ jobs:
             [ -f "$file" ] && cp "$file" "staging/$MODULE_ID/$file"
           done
 
-          mkdir -p "staging/$MODULE_ID/docs"
-          cp docs/operations-redesign.md "staging/$MODULE_ID/docs/"
-
           cd staging
           zip -r "../$MODULE_ID.zip" "$MODULE_ID"
 
