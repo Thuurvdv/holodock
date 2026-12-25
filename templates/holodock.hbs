@@ -2,14 +2,14 @@
   <div class="hd-stat-row">
     <label>
       <span>{{hdT label}}</span>
-      {{#if @root.canEdit}}
+      {{#if @root.isEditing}}
         <input type="text" value="{{inputValue}}" placeholder="{{hdT 'Unset'}}" data-hd-stat-key="{{key}}" data-hd-stat-value="{{statId}}" data-hd-stat-label="{{editLabel}}">
       {{else}}
-        <strong>{{value}}</strong>
+        <strong {{#unless hasValue}}class="is-unset"{{/unless}}>{{#if hasValue}}{{value}}{{else}}—{{/if}}</strong>
       {{/if}}
       {{#if stat.note}}<small>{{stat.note}}</small>{{/if}}
     </label>
-    {{#if @root.canEdit}}{{#if statId}}
+    {{#if @root.isEditing}}{{#if statId}}
       <button type="button" data-hd-unset-stat="{{key}}" aria-label="{{hdT 'Clear value'}}" title="{{hdT 'Clear value'}}"><i class="fa-solid fa-eraser" aria-hidden="true"></i></button>
     {{/if}}{{/if}}
   </div>
@@ -31,19 +31,19 @@
     <div class="hd-system-metric {{statusClass}}" data-hd-feedback="power-{{../id}}" data-hd-feedback-value="{{allocated}}:{{online}}">
       <div class="hd-power-heading">
         <span>{{hdT 'Power'}} <small>{{hdT state}}</small></span>
-        {{#if @root.canEdit}}
+        {{#if @root.isEditing}}
           <label class="hd-inline-number">
             <input type="number" min="0" step="1" value="{{allocated}}" data-hd-power-allocation="{{../id}}" aria-label="{{hdT 'Exact power allocation'}}">
-            <span title="{{hdT 'Required power'}}">/ {{draw}}</span>
+            <span title="{{hdT 'Required power'}}">/ {{draw}} {{hdT 'needed'}}</span>
           </label>
         {{else}}
-          <strong>{{allocationText}}</strong>
+          <strong title="{{hdT 'Allocated'}} / {{hdT 'Required power'}}">{{allocated}} <small>/ {{draw}} {{hdT 'needed'}}</small></strong>
         {{/if}}
       </div>
       <div class="hd-power-track" data-hd-power-track="{{allocated}}" data-hd-power-required="{{draw}}" data-hd-power-max="{{sliderMax}}">
         <span class="hd-power-segments" aria-hidden="true"></span>
         {{#if @root.canEdit}}
-          <input type="range" class="hd-power-range" min="0" max="{{sliderMax}}" step="1" value="{{allocated}}" data-hd-power-range="{{../id}}" aria-label="{{hdT 'Power allocation'}}">
+          <input type="range" class="hd-power-range" min="0" max="{{sliderMax}}" step="1" value="{{allocated}}" data-hd-power-range="{{../id}}" data-hd-power-slot="{{../id}}" aria-label="{{hdT 'Power allocation'}}">
         {{/if}}
       </div>
       <div class="hd-power-footer">
@@ -61,20 +61,106 @@
 
 {{#*inline "hdIntegrity"}}
   {{#with item.equipment.durability}}
-    <div class="hd-system-metric {{statusClass}}" data-hd-feedback="integrity-{{../id}}" data-hd-feedback-value="{{value}}:{{max}}">
-      <header><span>{{hdT 'Integrity'}} <small>{{hdT state}}</small></span><strong>{{value}} / {{max}}</strong></header>
+    <div class="hd-system-metric hd-integrity-metric {{statusClass}}" data-hd-feedback="integrity-{{../id}}" data-hd-feedback-value="{{value}}:{{max}}">
+      <header>
+        <span>{{hdT 'Integrity'}} <small>{{hdT state}}{{#if isWorn}} · {{hdT 'worn'}}{{/if}}</small></span>
+        <strong>{{value}} <small>/ {{max}}</small></strong>
+      </header>
       {{#if max}}<meter class="hd-meter" min="0" max="{{max}}" value="{{value}}" aria-label="{{hdT 'Integrity'}}"></meter>{{/if}}
       {{#if @root.canEdit}}
-        <div class="hd-controls">
-          <button type="button" data-hd-durability-adjust="{{../id}}" data-hd-durability-delta="-1" aria-label="{{hdT 'Decrease integrity'}}">−</button>
-          <input type="number" min="0" max="{{max}}" step="any" value="{{value}}" data-hd-durability-value="{{../id}}" aria-label="{{hdT 'Current integrity'}}">
-          <button type="button" data-hd-durability-adjust="{{../id}}" data-hd-durability-delta="1" aria-label="{{hdT 'Increase integrity'}}">+</button>
-          <small>/ {{max}}</small>
-          <button type="button" data-hd-durability-set="{{../id}}">{{hdT 'Set integrity'}}</button>
-        </div>
+        {{#if @root.isEditing}}
+          <div class="hd-controls">
+            <button type="button" data-hd-durability-adjust="{{../id}}" data-hd-durability-delta="-1" aria-label="{{hdT 'Decrease integrity'}}">−</button>
+            <input type="number" min="0" max="{{max}}" step="any" value="{{value}}" data-hd-durability-value="{{../id}}" aria-label="{{hdT 'Current integrity'}}">
+            <button type="button" data-hd-durability-adjust="{{../id}}" data-hd-durability-delta="1" aria-label="{{hdT 'Increase integrity'}}">+</button>
+            <small>/ {{max}}</small>
+          </div>
+        {{else}}
+          <div class="hd-controls hd-integrity-actions">
+            <button type="button" data-hd-integrity-action="hit" data-hd-integrity-slot="{{../id}}" data-hd-integrity-value="{{value}}" data-hd-integrity-max="{{max}}"><i class="fa-solid fa-burst" aria-hidden="true"></i> {{hdT 'Hit'}}</button>
+            <button type="button" data-hd-integrity-action="repair" data-hd-integrity-slot="{{../id}}" data-hd-integrity-value="{{value}}" data-hd-integrity-max="{{max}}" {{#unless canRepair}}disabled title="{{hdT 'Already at full integrity'}}"{{/unless}}><i class="fa-solid fa-screwdriver-wrench" aria-hidden="true"></i> {{hdT 'Repair'}}</button>
+          </div>
+          <form class="hd-integrity-adjust" data-hd-integrity-form="{{../id}}" hidden>
+            <label><span data-hd-integrity-form-label></span><input type="number" min="1" step="1" name="amount" required></label>
+            <button type="submit" class="hd-primary-action">{{hdT 'Apply'}}</button>
+            <button type="button" data-hd-integrity-cancel>{{hdT 'Cancel'}}</button>
+          </form>
+        {{/if}}
       {{/if}}
     </div>
   {{/with}}
+{{/inline}}
+
+{{#*inline "hdReactorBus"}}
+  <div class="hd-reactor-bus {{#if power.isOverBudget}}critical{{/if}} {{#unless power.hasCapacity}}is-untracked{{/unless}}">
+    {{#with powerGrid.orb}}
+      <div class="hd-orb-wrap">
+        <svg class="hd-orb" viewBox="0 0 120 120" aria-hidden="true">
+          <defs>
+            <clipPath id="hd-orb-clip-{{../orbId}}"><circle cx="60" cy="60" r="46"/></clipPath>
+            <radialGradient id="hd-orb-glow-{{../orbId}}" cx="40%" cy="34%" r="72%">
+              <stop offset="0" class="hd-orb-stop-hot"/>
+              <stop offset=".5" class="hd-orb-stop-mid"/>
+              <stop offset="1" class="hd-orb-stop-edge"/>
+            </radialGradient>
+            <pattern id="hd-orb-hatch-{{../orbId}}" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+              <rect width="2" height="5" class="hd-orb-hatch-line"/>
+            </pattern>
+          </defs>
+          <circle class="hd-orb-ticks" cx="60" cy="60" r="56" pathLength="100"/>
+          {{#if hasDraw}}<circle class="hd-orb-arc" cx="60" cy="60" r="52" pathLength="100" stroke-dasharray="{{drawPercent}} 100" transform="rotate(-90 60 60)"/>{{/if}}
+          <g clip-path="url(#hd-orb-clip-{{../orbId}})">
+            <circle class="hd-orb-core" cx="60" cy="60" r="46" fill="url(#hd-orb-glow-{{../orbId}})"/>
+            {{#if hasDraw}}
+              <g class="hd-orb-drawn">
+                <path class="hd-orb-drawn-fill" d="{{waveFill}}"/>
+                <path d="{{waveFill}}" fill="url(#hd-orb-hatch-{{../orbId}})"/>
+                <path class="hd-orb-drawn-line" d="{{waveLine}}"/>
+              </g>
+            {{/if}}
+          </g>
+          <circle class="hd-orb-rim" cx="60" cy="60" r="46"/>
+        </svg>
+        <div class="hd-orb-readout">
+          {{#if ../power.hasCapacity}}
+            <strong>{{loadPercent}}%</strong><small>{{hdT 'load'}}</small>
+          {{else}}
+            <strong>{{../power.used}}</strong><small>{{hdT 'draw'}}</small>
+          {{/if}}
+        </div>
+      </div>
+    {{/with}}
+    <div class="hd-bus-main">
+    <div class="hd-bus-heading">
+      <span class="hd-instrument-label"><i class="fa-solid fa-atom" aria-hidden="true"></i> {{hdT 'Reactor'}}</span>
+      {{#if power.hasCapacity}}
+        <strong>{{power.used}} <small>{{hdT 'of'}} {{power.capacity}} {{hdT 'used'}}</small></strong>
+        <small class="hd-bus-status">{{#if power.isOverBudget}}{{hdT 'Reactor overload'}} +{{power.overage}}{{else}}{{power.remaining}} {{hdT 'free'}}{{/if}}</small>
+      {{else}}
+        <strong>{{power.used}} <small>{{hdT 'online draw'}}</small></strong>
+      {{/if}}
+    </div>
+    {{#if powerGrid.bus.length}}<span class="hd-bus-caption">{{hdT 'Power use by system'}}</span>{{/if}}
+    <div class="hd-bus-track" role="img" aria-label="{{hdT 'Power use by system'}}">
+      {{#each powerGrid.bus}}<span class="hd-bus-segment {{pinStateClass}}" style="flex-grow: {{allocated}}" title="{{name}} · {{allocated}}"></span>{{/each}}
+      {{#if powerGrid.free}}<span class="hd-bus-free" style="flex-grow: {{powerGrid.free}}" title="{{powerGrid.free}} {{hdT 'free'}}"></span>{{/if}}
+      {{#unless powerGrid.bus.length}}{{#unless powerGrid.free}}<span class="hd-bus-empty">{{hdT 'No systems are drawing power'}}</span>{{/unless}}{{/unless}}
+    </div>
+    {{#if powerGrid.bus.length}}
+      <ul class="hd-bus-key">
+        {{#each powerGrid.bus}}<li class="{{pinStateClass}}"><span>{{name}}</span> <strong>{{allocated}}</strong></li>{{/each}}
+      </ul>
+    {{/if}}
+    {{#if powerGrid.reserved}}<small class="hd-bus-reserved">+{{powerGrid.reserved}} {{hdT 'reserved for offline systems'}}</small>{{/if}}
+    {{#if @root.canEdit}}
+      {{#unless power.hasCapacity}}
+        <p class="hd-bus-hint">{{hdT 'Set the reactor output to track the power budget and overloads.'}}
+          {{#unless @root.isEditing}}{{hdT 'Turn on Edit ship to set it.'}}{{/unless}}</p>
+      {{/unless}}
+      {{#if @root.isEditing}}<button type="button" data-hd-action="configure-profile"><i class="fa-solid fa-atom" aria-hidden="true"></i> {{hdT 'Set reactor output'}}</button>{{/if}}
+    {{/if}}
+    </div>
+  </div>
 {{/inline}}
 
 {{#*inline "hdSystemName"}}
@@ -90,7 +176,6 @@
       <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
       <span>{{hdT 'Reactor overload'}} <strong>+{{selectedProfile.power.overage}}</strong></span>
       {{#if isOverview}}<button type="button" data-hd-page="engineering">{{hdT 'Engineering'}}</button>{{/if}}
-      {{#if isEngineering}}<button type="button" data-hd-engineering-mode="power">{{hdT 'Power'}}</button>{{/if}}
     </div>
   {{/if}}
   {{#each selectedProfile.dashboard.alerts}}
@@ -110,9 +195,8 @@
       <div class="hd-inspector-heading category-{{slot.categoryStyle.key}}">
         <img src="{{slot.item.img}}" alt="">
         <div>
-          <small>{{slot.locationLabel}}</small>
           <h2>{{slot.item.name}}</h2>
-          <small>{{hdT slot.primaryState}}</small>
+          {{#if slot.item.missing}}<small>{{hdT slot.primaryState}}</small>{{/if}}
         </div>
         <button type="button" data-hd-action="clear-selection" aria-label="{{hdT 'Close inspector'}}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
       </div>
@@ -121,20 +205,21 @@
         {{#if equipment.enabled}}
           {{#if equipment.activation.enabled}}
             <div class="hd-activation">
-              {{#if equipment.activation.actionType}}<small>{{equipment.activation.actionType}}</small>{{/if}}
-              {{#if equipment.activation.resourceCost}}<small>{{hdT 'Resource cost'}} · {{equipment.activation.resourceCost}}</small>{{/if}}
-              {{#if equipment.activation.durabilityCost}}<small>{{hdT 'Durability cost'}} · {{equipment.activation.durabilityCost}}</small>{{/if}}
-              {{#if equipment.activation.cooldown}}<small>{{hdT 'Cooldown (rounds)'}} · {{equipment.activation.cooldown}}</small>{{/if}}
+              <div class="hd-activation-facts">
+                {{#if equipment.activation.resourceCost}}<span><small>{{hdT 'Resource cost'}}</small> {{equipment.activation.resourceCost}}</span>{{/if}}
+                {{#if equipment.activation.durabilityCost}}<span><small>{{hdT 'Durability cost'}}</small> {{equipment.activation.durabilityCost}}</span>{{/if}}
+                {{#if equipment.activation.cooldown}}<span><small>{{hdT 'Cooldown (rounds)'}}</small> {{equipment.activation.cooldown}}</span>{{/if}}
+              </div>
               {{#if equipment.activation.isCoolingDown}}
-                <div class="hd-cooldown" data-hd-cooldown="{{equipment.activation.cooldownReadyAt}}">
+                <div class="hd-cooldown" {{#if equipment.activation.cooldownReadyAt}}data-hd-cooldown="{{equipment.activation.cooldownReadyAt}}"{{/if}}>
                   <i class="fa-regular fa-clock" aria-hidden="true"></i>
                   <small>{{hdT 'Cooling down'}} · <strong>{{equipment.activation.cooldownRemaining}}</strong> {{hdT 'rounds remaining'}}</small>
                 </div>
               {{/if}}
               {{#if @root.canActivateSystems}}
-                {{#if equipment.activation.isBlocked}}<small class="hd-activation-blocked">{{hdT equipment.activation.blockedReason}}</small>{{/if}}
+                {{#if equipment.activation.blockedReason}}<small class="hd-activation-blocked">{{hdT equipment.activation.blockedReason}}</small>{{/if}}
                 <button type="button" class="hd-primary-action" data-hd-activate-equipment="{{slot.id}}" {{#if equipment.activation.isBlocked}}disabled{{/if}}>
-                  <i class="fa-solid fa-bolt" aria-hidden="true"></i> {{equipment.activation.label}}
+                  {{equipment.activation.label}}
                 </button>
               {{else}}
                 <small>{{hdT 'Activation is restricted for this ship'}}</small>
@@ -146,7 +231,6 @@
         {{/if}}
       {{/with}}
       </div>
-      {{#if slot.item.equipment.hasTags}}<small>{{slot.item.equipment.tagsText}}</small>{{/if}}
       {{#if slot.item.description}}
         <details data-hd-disclosure="description-{{slot.id}}">
           <summary>{{hdT 'Description'}}</summary>
@@ -159,8 +243,8 @@
       {{/if}}
       <div class="hd-controls hd-inspector-management">
         {{#unless slot.item.missing}}
-          <button type="button" data-hd-open-item="{{slot.id}}">{{hdT 'Item sheet'}}</button>
-          {{#if @root.canEdit}}<button type="button" data-hd-configure-item="{{slot.id}}">{{hdT 'Configure equipment'}}</button>{{/if}}
+          {{#if @root.isLoadout}}<button type="button" data-hd-open-item="{{slot.id}}">{{hdT 'Item sheet'}}</button>{{/if}}
+          {{#if @root.canConfigure}}<button type="button" data-hd-configure-item="{{slot.id}}">{{hdT 'Configure equipment'}}</button>{{/if}}
         {{/unless}}
         {{#if @root.isLoadout}}{{#if @root.canEdit}}
           <button type="button" data-hd-remove-item="{{slot.id}}">{{hdT 'Remove equipment'}}</button>
@@ -177,7 +261,15 @@
     <header class="hd-topbar">
       <div class="hd-vessel">
         <div class="hd-brand"><span data-holosuite-brand-icon></span><span data-holosuite-brand-name>HoloDock</span></div>
-        <h1 title="{{selectedProfile.name}}">{{#if selectedProfile}}{{selectedProfile.name}}{{else}}{{hdT 'No available ship profiles'}}{{/if}}</h1>
+        <div class="hd-vessel-name">
+          <h1 title="{{selectedProfile.name}}">{{#if selectedProfile}}{{selectedProfile.name}}{{else}}{{hdT 'No available ship profiles'}}{{/if}}</h1>
+          {{#if selectedProfile.shipClass}}<small class="hd-ship-class">{{selectedProfile.shipClass}}</small>{{/if}}
+          {{#if selectedProfile.isActiveShip}}
+            <small class="hd-active-ship" title="{{hdT 'The ship the party is using'}}"><i class="fa-solid fa-star" aria-hidden="true"></i> <span>{{hdT 'Active ship'}}</span></small>
+          {{else if selectedProfile}}
+            {{#if canEdit}}<button type="button" class="hd-set-active" data-hd-action="set-active-ship" title="{{hdT 'Set as active'}}" aria-label="{{hdT 'Set as active'}}"><i class="fa-regular fa-star" aria-hidden="true"></i> <span>{{hdT 'Set as active'}}</span></button>{{/if}}
+          {{/if}}
+        </div>
       </div>
       {{#if selectedProfile}}
         <button type="button" data-hd-open-ship-picker aria-haspopup="dialog">
@@ -185,7 +277,7 @@
         </button>
       {{/if}}
       {{#with selectedProfile.dashboard.condition}}
-        <span class="hd-condition {{level}}" title="{{hdT note}}"><i class="fa-solid {{icon}}" aria-hidden="true"></i> {{hdT label}}</span>
+        <span class="hd-condition {{level}}" role="status" title="{{hdT note}}"><i class="fa-solid {{icon}}" aria-hidden="true"></i> {{hdT label}}</span>
       {{/with}}
       {{#if selectedProfile}}
         <nav aria-label="{{hdT 'Ship operations'}}">
@@ -197,7 +289,8 @@
       <div class="hd-controls hd-header-actions">
         {{#if canEdit}}
           {{#if selectedProfile}}
-            <button type="button" data-hd-action="configure-profile" title="{{hdT 'Configure ship'}}" aria-label="{{hdT 'Configure ship'}}"><i class="fa-solid fa-gear" aria-hidden="true"></i></button>
+            <button type="button" class="hd-edit-toggle" data-hd-edit-mode aria-pressed="{{isEditing}}" title="{{hdT 'Show the controls for setting up this ship'}}"><i class="fa-solid fa-pen-ruler" aria-hidden="true"></i> {{hdT 'Edit ship'}}</button>
+            {{#if isEditing}}<button type="button" data-hd-action="configure-profile" title="{{hdT 'Configure ship'}}" aria-label="{{hdT 'Configure ship'}}"><i class="fa-solid fa-gear" aria-hidden="true"></i></button>{{/if}}
           {{else}}
             <button type="button" data-hd-action="create-profile">{{hdT 'New ship profile'}}</button>
           {{/if}}
@@ -214,7 +307,7 @@
               <summary>
                 <i class="fa-solid {{selectedProfile.dashboard.condition.icon}}" aria-hidden="true"></i>
                 <strong>{{hdT selectedProfile.dashboard.condition.label}}</strong>
-                <span>{{selectedProfile.noticeCount}} {{hdT 'System notices'}}</span>
+                <span>{{selectedProfile.noticeCount}} {{hdT selectedProfile.noticeLabel}}</span>
                 {{#if selectedProfile.power.isOverBudget}}
                   <span class="critical"> · {{hdT 'Reactor overload'}}</span>
                 {{else}}
@@ -228,7 +321,7 @@
           {{/if}}
           <section class="hd-overview" data-hd-layout="projection">
             <div class="hd-projection {{#if selectedProfile.selectedEquipmentSlot}}has-selection{{/if}}">
-              <div class="hd-ship-map {{#if canEdit}}can-drag-pins{{/if}}" data-hd-ship-map>
+              <div class="hd-ship-map {{#if isEditing}}can-drag-pins{{/if}}" data-hd-ship-map>
                 <svg class="hd-link-layer" data-hd-link-lines aria-hidden="true"></svg>
                 <img src="{{selectedProfile.image}}" alt="{{selectedProfile.name}}" onerror="this.onerror=null;this.src='modules/holodock/assets/ship-projection.svg'">
                 {{#each selectedProfile.slots}}
@@ -243,7 +336,6 @@
                   {{/if}}
                 {{/each}}
                 <div class="hd-projection-caption">
-                  {{#if selectedProfile.shipClass}}<small>{{selectedProfile.shipClass}}</small>{{/if}}
                   <p data-hd-placement-note hidden>{{hdT 'Click the schematic to place the hardpoint or press Escape to cancel'}}</p>
                 </div>
               </div>
@@ -257,144 +349,90 @@
                   <button type="button" data-hd-page="loadout">{{hdT 'View loadout'}}</button>
                 {{/if}}
                 <button type="button" data-hd-action="return-loadout" hidden>{{hdT 'Return to loadout'}}</button>
-                {{#if canEdit}}<button type="button" class="hd-add-stat" data-hd-action="create-stat" aria-label="{{hdT 'Add statistic'}}" title="{{hdT 'Add statistic'}}"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>{{/if}}
               </div>
             </div>
           </section>
 
           <section class="hd-telemetry" aria-label="{{hdT 'Ship telemetry'}}">
-            <button type="button" data-hd-page="engineering" data-hd-page-mode="power" class="hd-telemetry-instrument hd-reactor-telemetry {{#if selectedProfile.power.isOverBudget}}critical{{/if}}">
-              {{> hdReactorDial selectedProfile}}
+            <button type="button" class="hd-telemetry-instrument hd-telemetry-config hd-reactor-telemetry {{#if selectedProfile.power.isOverBudget}}critical{{/if}}" data-hd-telemetry="reactor" aria-expanded="false" aria-controls="hd-telemetry-reactor">
+              {{#if selectedProfile.power.hasCapacity}}{{> hdReactorDial selectedProfile}}{{else}}<i class="fa-solid fa-atom hd-reactor-glyph" aria-hidden="true"></i>{{/if}}
               <span class="hd-instrument-label">{{hdT 'Reactor'}}</span>
               <strong>{{selectedProfile.power.used}}{{#if selectedProfile.power.hasCapacity}} <small>/ {{selectedProfile.power.capacity}}</small>{{/if}}</strong>
-              <small>{{#if selectedProfile.power.isOverBudget}}{{hdT 'Reactor overload'}}{{else}}{{hdT 'Online draw'}}{{/if}}</small>
+              <small>{{#if selectedProfile.power.isOverBudget}}{{hdT 'Reactor overload'}}{{else if selectedProfile.power.hasCapacity}}{{selectedProfile.power.remaining}} {{hdT 'free'}}{{else}}{{hdT 'Online draw'}}{{/if}}</small>
+              <i class="fa-solid fa-chevron-down hd-telemetry-chevron" aria-hidden="true"></i>
             </button>
-            <button type="button" data-hd-page="engineering" data-hd-page-mode="diagnostics" class="hd-telemetry-instrument hd-online-telemetry">
-              <span><i class="fa-solid fa-power-off" aria-hidden="true"></i> {{hdT 'Online systems'}}</span>
+            <button type="button" class="hd-telemetry-instrument hd-telemetry-config hd-online-telemetry {{#if selectedProfile.dashboard.hasOfflineSystems}}hd-warning-telemetry{{/if}}" data-hd-telemetry="systems" aria-expanded="false" aria-controls="hd-telemetry-systems">
+              <span class="hd-instrument-label"><i class="fa-solid fa-power-off" aria-hidden="true"></i> {{hdT 'Online systems'}}</span>
               <strong>{{selectedProfile.dashboard.onlineSystems}} / {{selectedProfile.dashboard.poweredSystems}}</strong>
               <span class="hd-segments" aria-hidden="true">{{#each selectedProfile.powerGrid.segments}}<i style="--hd-fill: {{fill}}%"></i>{{/each}}</span>
+              <i class="fa-solid fa-chevron-down hd-telemetry-chevron" aria-hidden="true"></i>
             </button>
-            <button type="button" data-hd-page="engineering" data-hd-page-mode="integrity" class="hd-telemetry-instrument {{#if selectedProfile.dashboard.damagedSystems}}hd-warning-telemetry{{/if}} {{#if selectedProfile.dashboard.brokenSystems}}critical{{/if}}">
-              <span class="hd-instrument-label"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> {{hdT 'Integrity'}}</span>
-              {{#if selectedProfile.dashboard.brokenSystems}}
-                <strong>{{selectedProfile.dashboard.brokenSystems}} <small>{{hdT 'Broken'}}</small></strong>
-              {{else}}
-                {{#if selectedProfile.dashboard.damagedSystems}}
-                  <strong>{{selectedProfile.dashboard.damagedSystems}} <small>{{hdT 'Damaged'}}</small></strong>
+            {{#with selectedProfile.dashboard}}
+              <button type="button" class="hd-telemetry-instrument hd-telemetry-config hd-integrity-telemetry {{#if brokenSystems}}critical{{else if criticalSystems}}critical{{else if damagedSystems}}hd-warning-telemetry{{/if}}" data-hd-telemetry="integrity" aria-expanded="false" aria-controls="hd-telemetry-integrity">
+                <span class="hd-instrument-label"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> {{hdT 'Integrity'}}</span>
+                {{#if hasIntegrity}}
+                  <strong>{{integrityPercent}}%</strong>
+                  <small>{{#if brokenSystems}}{{brokenSystems}} {{hdT 'broken'}}{{else if criticalSystems}}{{criticalSystems}} {{hdT 'critical'}}{{else if damagedSystems}}{{damagedSystems}} {{hdT 'damaged'}}{{else}}{{hdT 'Operational'}}{{/if}}</small>
                 {{else}}
-                  <strong>{{hdT 'Intact'}}</strong>
+                  <strong class="is-unset">—</strong>
+                  <small>{{hdT 'Not tracked'}}</small>
                 {{/if}}
-              {{/if}}
-            </button>
+                <i class="fa-solid fa-chevron-down hd-telemetry-chevron" aria-hidden="true"></i>
+              </button>
+            {{/with}}
+            {{#with selectedProfile.fuelGauge}}
+              <button type="button" class="hd-telemetry-instrument hd-telemetry-config hd-fuel-telemetry {{statusClass}}" data-hd-telemetry="fuel" aria-expanded="false" aria-controls="hd-telemetry-fuel">
+                <span class="hd-instrument-label"><i class="fa-solid fa-gas-pump" aria-hidden="true"></i> {{hdT 'Fuel'}}</span>
+                <strong>{{display}} <small>/ {{max}}</small></strong>
+                <span class="hd-fuel-bar" style="--hd-fill: {{percent}}%" aria-hidden="true"></span>
+                <i class="fa-solid fa-chevron-down hd-telemetry-chevron" aria-hidden="true"></i>
+              </button>
+            {{/with}}
             {{#each selectedProfile.telemetry}}
               {{#if visible}}
                 <button type="button" class="hd-telemetry-instrument hd-telemetry-config hd-telemetry-{{key}}" data-hd-telemetry="{{key}}" aria-expanded="false" aria-controls="hd-telemetry-{{key}}">
-                  <span><i class="fa-solid {{icon}}" aria-hidden="true"></i> {{hdT label}}</span><strong>{{displayValue}}</strong>
+                  <span class="hd-instrument-label"><i class="fa-solid {{icon}}" aria-hidden="true"></i> {{hdT label}}</span>{{#if isUnset}}<strong class="is-unset">—</strong>{{else}}<strong>{{displayValue}}</strong>{{/if}}
                   <i class="fa-solid fa-chevron-down hd-telemetry-chevron" aria-hidden="true"></i>
                 </button>
               {{/if}}
             {{/each}}
-            {{#if selectedProfile.additionalStats}}
-              <button type="button" class="hd-telemetry-instrument hd-telemetry-config" data-hd-telemetry="statistics" aria-expanded="false" aria-controls="hd-telemetry-statistics">
-                <span><i class="fa-solid fa-chart-simple" aria-hidden="true"></i> {{hdT 'Statistics'}}</span>
+            {{#if selectedProfile.showStatistics}}
+              <button type="button" class="hd-telemetry-instrument hd-telemetry-config hd-telemetry-statistics" data-hd-telemetry="statistics" aria-expanded="false" aria-controls="hd-telemetry-statistics">
+                <span class="hd-instrument-label"><i class="fa-solid fa-chart-simple" aria-hidden="true"></i> {{hdT 'Statistics'}}</span>
                 {{#each selectedProfile.statPreview}}
                   <span class="hd-stat-preview" title="{{label}} | {{value}}"><span>{{label}}</span><strong>{{value}}</strong></span>
                 {{else}}
-                  <strong>{{selectedProfile.additionalStats.length}}</strong>
+                  {{#if selectedProfile.additionalStats.length}}<strong>{{selectedProfile.additionalStats.length}}</strong>{{else}}<strong class="is-unset">—</strong>{{/if}}
                 {{/each}}
                 <i class="fa-solid fa-chevron-down hd-telemetry-chevron" aria-hidden="true"></i>
               </button>
             {{/if}}
           </section>
-          <div class="hd-telemetry-details">
-            {{#each selectedProfile.telemetry}}
-              {{#if visible}}
-                <section id="hd-telemetry-{{key}}" class="hd-telemetry-detail" data-hd-telemetry-panel="{{key}}" aria-label="{{hdT label}}" hidden>
-                  <h2>{{hdT label}}</h2>
-                  <div class="hd-telemetry-fields">
-                    {{#if showPrimary}}{{> hdStat}}{{/if}}
-                    {{#each metrics}}{{#if visible}}{{> hdStat}}{{/if}}{{/each}}
-                  </div>
-                </section>
-              {{/if}}
-            {{/each}}
-            {{#if selectedProfile.additionalStats}}
-              <section id="hd-telemetry-statistics" class="hd-telemetry-detail" data-hd-telemetry-panel="statistics" aria-label="{{hdT 'Statistics'}}" hidden>
-                <h2>{{hdT 'Statistics'}}</h2>
-                <div class="hd-telemetry-fields">
-                  {{#each selectedProfile.additionalStats}}
-                    <div class="hd-stat-row">
-                      <span>{{label}} <strong>{{value}}</strong>{{#if note}}<small>{{note}}</small>{{/if}}</span>
-                      {{#if @root.canEdit}}
-                        <button type="button" data-hd-edit-stat="{{id}}">{{hdT 'Edit'}}</button>
-                        <button type="button" data-hd-delete-stat="{{id}}">{{hdT 'Delete'}}</button>
-                      {{/if}}
-                    </div>
-                  {{/each}}
-                </div>
-              </section>
-            {{/if}}
-          </div>
-          <div class="hd-overview-inspector">{{> hdInspector}}</div>
-
-
         {{/if}}
 
         {{#if isEngineering}}
           <div class="hd-engineering">
-            <section class="hd-reactor {{#unless selectedProfile.power.hasCapacity}}hd-reactor-untracked{{/unless}} {{#if selectedProfile.power.isOverBudget}}critical{{/if}}" aria-label="{{hdT 'Reactor'}}">
-              <div class="hd-reactor-core">
-                {{> hdReactorDial selectedProfile}}
-                <div><span>{{hdT 'Reactor'}}</span><strong>{{selectedProfile.power.used}}</strong>
-                  {{#if selectedProfile.power.hasCapacity}}<small>{{hdT 'Capacity'}} {{selectedProfile.power.capacity}}</small>
-                  {{else}}<small>{{hdT 'Capacity untracked'}}</small>{{/if}}
-                  {{#if selectedProfile.power.isOverBudget}}<small class="critical">{{hdT 'Reactor overload'}}</small>{{/if}}
-                </div>
-              </div>
-              <dl>
-                <div><dt>{{hdT 'Allocated'}}</dt><dd>{{selectedProfile.powerGrid.allocated}}</dd></div>
-                <div><dt>{{hdT 'Online draw'}}</dt><dd>{{selectedProfile.power.used}}</dd></div>
-                {{#if selectedProfile.power.hasCapacity}}<div><dt>{{hdT 'Remaining'}}</dt><dd>{{selectedProfile.power.remaining}}</dd></div>{{/if}}
-              </dl>
-              {{#if canEdit}}<button type="button" data-hd-action="configure-profile">{{hdT 'Configure reactor capacity'}}</button>{{/if}}
-            </section>
-            <section class="hd-distribution">
-              <div class="hd-modes" role="group" aria-label="{{hdT 'Engineering display'}}">
-                {{#each modes}}<button type="button" data-hd-engineering-mode="{{id}}" aria-pressed="{{isActive}}">{{hdT label}}</button>{{/each}}
-              </div>
-              {{#if showPower}}{{#if selectedProfile.power.isOverBudget}}<p class="hd-alert critical"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> {{hdT 'Reactor overload'}} +{{selectedProfile.power.overage}}</p>{{/if}}{{/if}}
-              {{#if showPower}}
-                <div class="hd-network">
-                  {{#each selectedProfile.powerGrid.groups}}
-                    <section class="hd-branch">
-                      <h2>{{category}} <small>{{hdT 'Online draw'}} {{draw}}</small></h2>
-                      {{#each slots}}<article class="hd-engineering-row {{pinStateClass}}">{{> hdSystemName}}{{> hdPower}}</article>{{/each}}
-                    </section>
-                  {{else}}
-                    <p class="hd-muted">{{hdT 'No equipment requires power'}}</p>
-                  {{/each}}
-                </div>
-              {{else}}
-                {{#if showIntegrity}}
-                  {{#each selectedProfile.integritySlots}}
-                    <article class="hd-engineering-row {{pinStateClass}}">{{> hdSystemName}}{{> hdIntegrity}}</article>
-                  {{else}}
-                    <p class="hd-muted">{{hdT 'No equipment tracks durability'}}</p>
-                  {{/each}}
+            <section class="hd-systems-panel" aria-label="{{hdT 'Ship systems'}}">
+              {{> hdReactorBus selectedProfile orbId="engineering"}}
+              <div class="hd-system-list" role="list">
+                {{#each selectedProfile.engineeringSystems}}
+                  <article class="hd-system-row {{pinStateClass}}" role="listitem">
+                    {{> hdSystemName}}
+                    {{#if item.missing}}
+                      <p class="hd-system-none">{{hdT 'Item unavailable'}}</p>
+                    {{else}}
+                      <div class="hd-system-cell">
+                        {{#if item.equipment.power.enabled}}{{> hdPower}}{{else}}<p class="hd-system-none"><i class="fa-solid fa-plug-circle-xmark" aria-hidden="true"></i> {{hdT 'No power draw'}}</p>{{/if}}
+                      </div>
+                      <div class="hd-system-cell">
+                        {{#if item.equipment.durability.enabled}}{{> hdIntegrity}}{{else}}<p class="hd-system-none"><i class="fa-solid fa-shield" aria-hidden="true"></i> {{hdT 'Integrity not tracked'}}</p>{{/if}}
+                      </div>
+                    {{/if}}
+                  </article>
                 {{else}}
-                  {{#if selectedProfile.hasAlerts}}
-                    {{> hdAlerts}}
-                  {{else}}
-                    <p class="hd-diagnostics-clear"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> {{hdT 'No system notices'}}</p>
-                  {{/if}}
-                  <details data-hd-disclosure="all-systems">
-                    <summary>{{hdT 'All installed equipment'}}</summary>
-                    {{#each selectedProfile.installedSlots}}
-                      <article class="hd-engineering-row hd-diagnostics-row {{pinStateClass}}">{{> hdSystemName}}</article>
-                    {{/each}}
-                  </details>
-                {{/if}}
-              {{/if}}
+                  <p class="hd-system-none">{{hdT 'No ship equipment is installed yet.'}} <button type="button" data-hd-page="loadout">{{hdT 'View loadout'}}</button></p>
+                {{/each}}
+              </div>
             </section>
             {{> hdInspector}}
           </div>
@@ -471,4 +509,95 @@
       <div class="hd-empty"><i class="fa-solid fa-rocket" aria-hidden="true"></i><p>{{hdT 'No available ship profiles'}}</p></div>
     {{/if}}
   </div>
+  {{#if selectedProfile}}{{#if isOverview}}
+    {{!-- The side bay unfolds from the window edge. Its frame is --hd-bay-frame; JS picks the side that fits on screen. --}}
+    <div class="hd-bay" data-hd-bay hidden>
+      <span class="hd-bay-struts" aria-hidden="true"><i></i><i></i><i></i></span>
+      <section class="hd-bay-shell" aria-labelledby="hd-bay-kicker">
+        <header class="hd-bay-header">
+          <span class="hd-bay-kicker" id="hd-bay-kicker" data-hd-bay-kicker></span>
+          <button type="button" class="hd-bay-close" data-hd-bay-close aria-label="{{hdT 'Close panel'}}" title="{{hdT 'Close panel'}}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+        </header>
+        <div class="hd-bay-body" data-hd-scroll="bay">
+          {{#if selectedProfile.selectedEquipmentSlot}}
+            <div class="hd-bay-equipment" data-hd-bay-equipment="{{selectedProfile.selectedEquipmentSlot.id}}" data-hd-bay-kicker-text="{{hdT 'Equipment'}}">{{> hdInspector}}</div>
+          {{else}}
+            <section id="hd-telemetry-reactor" class="hd-telemetry-detail" data-hd-telemetry-panel="reactor" data-hd-bay-kicker-text="{{hdT 'Telemetry'}}" aria-label="{{hdT 'Reactor'}}" hidden>
+              {{> hdReactorBus selectedProfile orbId="bay"}}
+              <button type="button" class="hd-bay-link" data-hd-page="engineering">{{hdT 'Open in Engineering'}} <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button>
+            </section>
+            <section id="hd-telemetry-systems" class="hd-telemetry-detail" data-hd-telemetry-panel="systems" data-hd-bay-kicker-text="{{hdT 'Telemetry'}}" aria-label="{{hdT 'Online systems'}}" hidden>
+              <h2><i class="fa-solid fa-power-off" aria-hidden="true"></i> {{hdT 'Online systems'}}</h2>
+              <ul class="hd-bay-list">
+                {{#each selectedProfile.poweredSlots}}
+                  <li class="{{pinStateClass}}"><button type="button" data-hd-select-equipment="{{id}}"><strong>{{item.name}}</strong><small>{{hdT item.equipment.power.state}} · {{item.equipment.power.allocated}} / {{item.equipment.power.draw}}</small></button></li>
+                {{else}}
+                  <li class="hd-system-none">{{hdT 'No equipment requires power'}}</li>
+                {{/each}}
+              </ul>
+              <button type="button" class="hd-bay-link" data-hd-page="engineering">{{hdT 'Open in Engineering'}} <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button>
+            </section>
+            <section id="hd-telemetry-integrity" class="hd-telemetry-detail" data-hd-telemetry-panel="integrity" data-hd-bay-kicker-text="{{hdT 'Telemetry'}}" aria-label="{{hdT 'Integrity'}}" hidden>
+              <h2><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> {{hdT 'Integrity'}}</h2>
+              <ul class="hd-bay-list">
+                {{#each selectedProfile.integritySlots}}
+                  <li class="{{pinStateClass}} {{item.equipment.durability.statusClass}}">
+                    <button type="button" data-hd-select-equipment="{{id}}"><strong>{{item.name}}</strong><small>{{hdT item.equipment.durability.state}} · {{item.equipment.durability.percent}}%</small></button>
+                    {{#if item.equipment.durability.max}}<meter class="hd-meter" min="0" max="{{item.equipment.durability.max}}" value="{{item.equipment.durability.value}}" aria-label="{{item.name}}"></meter>{{/if}}
+                  </li>
+                {{else}}
+                  <li class="hd-system-none">{{hdT 'No equipment tracks durability'}}</li>
+                {{/each}}
+              </ul>
+              <button type="button" class="hd-bay-link" data-hd-page="engineering">{{hdT 'Open in Engineering'}} <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button>
+            </section>
+            {{#with selectedProfile.fuelGauge}}
+              <section id="hd-telemetry-fuel" class="hd-telemetry-detail hd-fuel-detail {{statusClass}}" data-hd-telemetry-panel="fuel" data-hd-bay-kicker-text="{{hdT 'Telemetry'}}" aria-label="{{hdT 'Fuel'}}" hidden>
+                <h2><i class="fa-solid fa-gas-pump" aria-hidden="true"></i> {{hdT 'Fuel'}}</h2>
+                <strong class="hd-fuel-readout">{{display}} <small>/ {{max}}</small></strong>
+                <span class="hd-fuel-bar" style="--hd-fill: {{percent}}%" aria-hidden="true"></span>
+                {{#if @root.canEdit}}
+                  <div class="hd-fuel-controls">
+                    <label>{{hdT 'Current fuel'}}<input type="number" min="0" max="{{max}}" step="any" value="{{display}}" data-hd-fuel-value></label>
+                    <button type="button" data-hd-action="refuel" {{#if isFull}}disabled{{/if}}><i class="fa-solid fa-fill-drip" aria-hidden="true"></i> {{hdT 'Fill tank'}}</button>
+                  </div>
+                {{/if}}
+              </section>
+            {{/with}}
+            {{#each selectedProfile.telemetry}}
+              {{#if visible}}
+                <section id="hd-telemetry-{{key}}" class="hd-telemetry-detail" data-hd-telemetry-panel="{{key}}" data-hd-bay-kicker-text="{{hdT 'Telemetry'}}" aria-label="{{hdT label}}" hidden>
+                  <h2><i class="fa-solid {{icon}}" aria-hidden="true"></i> {{hdT label}}</h2>
+                  <div class="hd-telemetry-fields">
+                    {{#if showPrimary}}{{> hdStat}}{{/if}}
+                    {{#each metrics}}{{#if visible}}{{> hdStat}}{{/if}}{{/each}}
+                  </div>
+                  {{#unless hasVisibleFields}}<p class="hd-system-none">{{hdT 'Nothing is set here yet.'}}{{#if @root.canEdit}} {{hdT 'Turn on Edit ship to set it.'}}{{/if}}</p>{{/unless}}
+                </section>
+              {{/if}}
+            {{/each}}
+            {{#if selectedProfile.showStatistics}}
+              <section id="hd-telemetry-statistics" class="hd-telemetry-detail" data-hd-telemetry-panel="statistics" data-hd-bay-kicker-text="{{hdT 'Telemetry'}}" aria-label="{{hdT 'Statistics'}}" hidden>
+                <h2><i class="fa-solid fa-chart-simple" aria-hidden="true"></i> {{hdT 'Statistics'}}</h2>
+                <div class="hd-telemetry-fields">
+                  {{#each selectedProfile.additionalStats}}
+                    <div class="hd-stat-row">
+                      <span>{{label}} <strong>{{value}}</strong>{{#if note}}<small>{{note}}</small>{{/if}}</span>
+                      {{#if @root.isEditing}}
+                        <button type="button" data-hd-edit-stat="{{id}}">{{hdT 'Edit'}}</button>
+                        <button type="button" data-hd-delete-stat="{{id}}">{{hdT 'Delete'}}</button>
+                      {{/if}}
+                    </div>
+                  {{else}}
+                    <p class="hd-system-none">{{hdT 'No extra statistics yet.'}}</p>
+                  {{/each}}
+                </div>
+                {{#if @root.isEditing}}<button type="button" class="hd-bay-link" data-hd-action="create-stat"><i class="fa-solid fa-plus" aria-hidden="true"></i> {{hdT 'Add statistic'}}</button>{{/if}}
+              </section>
+            {{/if}}
+          {{/if}}
+        </div>
+      </section>
+    </div>
+  {{/if}}{{/if}}
 </section>

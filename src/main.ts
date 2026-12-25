@@ -1,4 +1,5 @@
 import { distributeCallouts, getEquipmentCategoryStyle } from "./presentation";
+import { normalizeFuel, normalizeRotation, prepareFuel, type ShipFuel } from "./ship-travel";
 import type { HoloSuiteAppRegistration } from "./shared";
 import { getApplicationBase } from "./shared/application-base";
 import {
@@ -8,6 +9,7 @@ import {
   LEGACY_DEFAULT_IMAGES,
   MODULE_ID,
   MODULE_TITLE,
+  SETTING_ACTIVE_SHIP,
   SETTING_CATEGORIES,
   SETTING_CHAT_CARDS_ENABLED,
   SETTING_DEFAULT_PROFILE,
@@ -47,6 +49,10 @@ type ShipProfile = {
   name: string;
   shipClass: string;
   image: string;
+  /** Top-down art that Galaxy Map moves along its routes. Its nose points up once rotated. */
+  miniature: string;
+  miniatureRotation: number;
+  fuel: ShipFuel;
   powerCapacity: number;
   permissions: ShipPermissions;
   stats: ShipStat[];
@@ -66,18 +72,27 @@ type ShipEquipmentData = {
     durabilityCost: number;
     blockWhenBroken: boolean;
     lastActivatedAt: number;
+    /** Combat the last activation happened in; its rounds then drive the cooldown instead of the clock. */
+    combatId: string;
+    combatRound: number;
   };
   durability: {
     enabled: boolean;
     value: number;
     max: number;
     brokenAt: number;
+    /** Percent of max below which the system reads as Damaged. */
+    damagedBelow: number;
+    /** Percent of max below which the system reads as Critical. */
+    criticalBelow: number;
   };
   power: {
     enabled: boolean;
     draw: number;
     allocated: number;
     online: boolean;
+    /** Shut down by damage or missing power, so it restarts by itself once the cause is gone. */
+    autoOffline: boolean;
   };
 };
 
@@ -197,6 +212,9 @@ function normalizeProfile(data: Partial<ShipProfile> = {}): ShipProfile {
     name: String(data.name || "Party Ship").trim() || "Party Ship",
     shipClass: String(data.shipClass || "").trim(),
     image: LEGACY_DEFAULT_IMAGES.includes(image) ? DEFAULT_IMAGE : image,
+    miniature: String(data.miniature || "").trim(),
+    miniatureRotation: normalizeRotation(data.miniatureRotation),
+    fuel: normalizeFuel(data.fuel),
     powerCapacity: normalizePowerUnits(data.powerCapacity),
     permissions: normalizePermissions(data.permissions),
     stats: Array.isArray(data.stats) ? data.stats.map(normalizeStat) : [],
@@ -237,22 +255,35 @@ function normalizeShipEquipmentData(data: Partial<ShipEquipmentData> = {}): Ship
       resourceCost: String(data.activation?.resourceCost || "").trim(),
       durabilityCost: Math.max(0, normalizeNumber(data.activation?.durabilityCost, 0)),
       blockWhenBroken: data.activation?.blockWhenBroken !== false,
-      lastActivatedAt: Math.max(0, normalizeNumber(data.activation?.lastActivatedAt, 0))
+      lastActivatedAt: Math.max(0, normalizeNumber(data.activation?.lastActivatedAt, 0)),
+      combatId: String(data.activation?.combatId || ""),
+      combatRound: Math.max(0, normalizeNumber(data.activation?.combatRound, 0))
     },
     durability: {
       enabled: data.durability?.enabled === true,
       value: durabilityValue,
       max: durabilityMax,
-      brokenAt: Math.max(0, normalizeNumber(data.durability?.brokenAt, 0))
+      brokenAt: Math.max(0, normalizeNumber(data.durability?.brokenAt, 0)),
+      ...normalizeDamageThresholds(data.durability)
     },
     power: {
       enabled: data.power?.enabled === true,
       draw: normalizePowerUnits(data.power?.draw),
       allocated: normalizePowerUnits(data.power?.allocated, normalizePowerUnits(data.power?.draw)),
-      online: data.power?.online !== false
+      online: data.power?.online !== false,
+      autoOffline: data.power?.autoOffline === true
     }
   };
   return applyShipEquipmentAutomations(normalized);
+}
+
+const DEFAULT_DAMAGED_BELOW = 75;
+const DEFAULT_CRITICAL_BELOW = 25;
+
+function normalizeDamageThresholds(data: Partial<ShipEquipmentData["durability"]> = {}): { damagedBelow: number; criticalBelow: number } {
+  const percent = (value: unknown, fallback: number) => Math.min(100, Math.max(0, normalizeNumber(value, fallback)));
+  const damagedBelow = percent(data?.damagedBelow, DEFAULT_DAMAGED_BELOW);
+  return { damagedBelow, criticalBelow: Math.min(damagedBelow, percent(data?.criticalBelow, DEFAULT_CRITICAL_BELOW)) };
 }
 
 function applyShipEquipmentAutomations(equipment: ShipEquipmentData): ShipEquipmentData {
@@ -267,7 +298,11 @@ function applyShipEquipmentAutomations(equipment: ShipEquipmentData): ShipEquipm
 
   if (!automated.enabled) return automated;
   if (automated.power.enabled && (hasNoRequiredPower || isBroken)) {
+    if (automated.power.online) automated.power.autoOffline = true;
     automated.power.online = false;
+  } else if (automated.power.enabled && automated.power.autoOffline) {
+    automated.power.online = true;
+    automated.power.autoOffline = false;
   }
   return automated;
 }
@@ -298,6 +333,8 @@ async function setShipEquipmentData(item: any, data: Partial<ShipEquipmentData>,
     },
     power: {
       ...current.power,
+      // An explicit on/off choice replaces an automatic shutdown.
+      ...(data.power?.online === undefined ? {} : { autoOffline: false }),
       ...data.power
     }
   });
@@ -332,7 +369,8 @@ async function updateShipEquipmentPowerState(item: any, online: boolean): Promis
     enabled: current.enabled,
     power: {
       ...current.power,
-      online: online === true
+      online: online === true,
+      autoOffline: false
     }
   });
 }
@@ -349,14 +387,54 @@ async function updateShipEquipmentPowerAllocation(item: any, allocated: number):
   });
 }
 
-function getDurabilityState(equipment: ShipEquipmentData): { isBroken: boolean; isDamaged: boolean; value: number; max: number } {
+type DurabilityState = {
+  isBroken: boolean;
+  isCritical: boolean;
+  isDamaged: boolean;
+  isWorn: boolean;
+  value: number;
+  max: number;
+  percent: number;
+};
+
+/**
+ * Status ladder: Operational (possibly worn) → Damaged → Critical → Broken.
+ * Small scratches stay Operational so a 94/100 system does not alarm the whole ship.
+ */
+function getDurabilityState(equipment: ShipEquipmentData): DurabilityState {
   const durability = equipment.durability;
   const hasDurability = equipment.enabled && durability.enabled;
   const max = Math.max(0, durability.max);
   const value = Math.min(max, Math.max(0, durability.value));
+  const percent = max > 0 ? (100 * value) / max : 100;
+  const { damagedBelow, criticalBelow } = normalizeDamageThresholds(durability);
   const isBroken = hasDurability && value <= durability.brokenAt;
-  const isDamaged = hasDurability && !isBroken && max > 0 && value < max;
-  return { isBroken, isDamaged, value, max };
+  const isDamaged = hasDurability && !isBroken && max > 0 && percent < damagedBelow;
+  const isCritical = isDamaged && percent < criticalBelow;
+  const isWorn = hasDurability && !isBroken && !isDamaged && max > 0 && value < max;
+  return { isBroken, isCritical, isDamaged, isWorn, value, max, percent };
+}
+
+function getRunningCombat(): any | null {
+  const combats = game.combats;
+  const isRunning = (combat: any) => combat?.round > 0;
+  if (isRunning(combats?.active)) return combats.active;
+  return combats?.find?.((combat: any) => combat.active && isRunning(combat)) ?? null;
+}
+
+/** Combat rounds when fired during combat, six real seconds per round otherwise. The end of that combat clears it. */
+function getCooldownState(activation: ShipEquipmentData["activation"]): { remaining: number; readyAt: number } {
+  const ready = { remaining: 0, readyAt: 0 };
+  if (activation.cooldown <= 0 || activation.lastActivatedAt <= 0) return ready;
+  if (activation.combatId) {
+    const combat = game.combats?.get?.(activation.combatId);
+    if (!combat?.round) return ready;
+    const remaining = Math.ceil(activation.combatRound + activation.cooldown - combat.round);
+    return { remaining: Math.max(0, Math.min(Math.ceil(activation.cooldown), remaining)), readyAt: 0 };
+  }
+  const readyAt = activation.lastActivatedAt + activation.cooldown * 6000;
+  const remaining = Math.ceil((readyAt - Date.now()) / 6000);
+  return remaining > 0 ? { remaining, readyAt } : ready;
 }
 
 async function createHoloDockChatMessage(content: string, flags: Record<string, unknown> = {}): Promise<any | null> {
@@ -405,7 +483,7 @@ async function createActivationChatCard(item: any, result: ActivationResult, con
   const durability = getDurabilityState(equipment);
   const slot = context.slot as ShipSlot | undefined;
   const profile = context.profile as ShipProfile | undefined;
-  const outcome = result.blocked || !result.ok ? "Blocked" : result.handled ? "Activated" : "Unhandled";
+  const outcome = result.blocked || !result.ok ? "Blocked" : "Activated";
   const content = `
     <article class="hd-chat-card ${result.blocked || !result.ok ? "is-blocked" : "is-activated"}">
       <header>
@@ -419,7 +497,6 @@ async function createActivationChatCard(item: any, result: ActivationResult, con
         <div><dt>Outcome</dt><dd>${escapeHtml(outcome)}</dd></div>
         ${profile ? `<div><dt>Ship</dt><dd>${escapeHtml(profile.name)}</dd></div>` : ""}
         ${slot ? `<div><dt>Slot</dt><dd>${escapeHtml(slot.label)}</dd></div>` : ""}
-        ${equipment.activation.actionType ? `<div><dt>Action</dt><dd>${escapeHtml(equipment.activation.actionType)}</dd></div>` : ""}
         ${equipment.activation.resourceCost ? `<div><dt>Resource</dt><dd>${escapeHtml(equipment.activation.resourceCost)}</dd></div>` : ""}
         ${equipment.activation.cooldown ? `<div><dt>Cooldown</dt><dd>${equipment.activation.cooldown} rounds</dd></div>` : ""}
         ${equipment.durability.enabled ? `<div><dt>Durability</dt><dd>${durability.value} / ${durability.max}</dd></div>` : ""}
@@ -481,6 +558,18 @@ async function activateEquipment(item: any, context: Record<string, unknown> = {
     return result;
   }
 
+  const cooldown = getCooldownState(equipment.activation).remaining;
+  if (cooldown > 0) {
+    const result = {
+      ok: false,
+      handled: false,
+      blocked: true,
+      message: `That ship equipment is cooling down: ${cooldown} round${cooldown === 1 ? "" : "s"} remaining.`
+    };
+    await createActivationChatCard(item, result, context);
+    return result;
+  }
+
   const activation = {
     item,
     equipment,
@@ -531,7 +620,7 @@ async function activateEquipment(item: any, context: Record<string, unknown> = {
     ok: true,
     handled,
     blocked: false,
-    message: String(activation.message || (handled ? "Ship equipment activated." : "No system handled this ship equipment activation.")),
+    message: String(activation.message || "Ship equipment activated."),
     stateSaved: savedConsequences,
     consequences
   };
@@ -551,11 +640,19 @@ function commitActivation(item: any, allowed: () => boolean): Promise<boolean> {
     const current = getShipEquipmentData(item);
     const { power, durability, activation } = current;
     const state = getDurabilityState(current);
-    if (!current.enabled || !activation.enabled
+    if (!current.enabled || !activation.enabled || getCooldownState(activation).remaining > 0
       || (power.enabled && (!power.online || power.allocated < power.draw))
       || (activation.blockWhenBroken && state.isBroken)
       || (durability.enabled && activation.durabilityCost > 0 && state.value <= 0)) return false;
-    const update: Partial<ShipEquipmentData> = { activation: { ...activation, lastActivatedAt: Date.now() } };
+    const combat = getRunningCombat();
+    const update: Partial<ShipEquipmentData> = {
+      activation: {
+        ...activation,
+        lastActivatedAt: Date.now(),
+        combatId: String(combat?.id ?? ""),
+        combatRound: combat?.round ?? 0
+      }
+    };
     if (durability.enabled && activation.durabilityCost > 0) {
       update.durability = { ...durability, value: Math.max(0, state.value - activation.durabilityCost) };
     }
@@ -624,6 +721,79 @@ async function setDefaultProfileId(profileId: string): Promise<void> {
   await game.settings.set(MODULE_ID, SETTING_DEFAULT_PROFILE, profileId);
 }
 
+function getActiveShip(): ShipProfile | null {
+  const id = String(game.settings.get(MODULE_ID, SETTING_ACTIVE_SHIP) || "");
+  return id ? getProfile(id) : null;
+}
+
+/** The trip Galaxy Map is running or has paused, if any. The ship has to stay the same until it ends. */
+function getTripInProgress(): { title: string } | null {
+  const galaxyMap = game.modules.get("galaxy-map");
+  return galaxyMap?.active ? galaxyMap.api?.getTripInProgress?.() ?? null : null;
+}
+
+async function setActiveShip(profileId: string): Promise<boolean> {
+  if (!requireGM("choose the active ship")) return false;
+  const profile = getProfile(profileId);
+  if (!profile) return false;
+  const active = getActiveShip();
+  if (active?.id === profile.id) return true;
+  const trip = active && getTripInProgress();
+  if (trip) {
+    ui.notifications?.warn?.(`${hdT("Finish the current trip before changing the active ship")}: ${trip.title}`);
+    return false;
+  }
+  if (profile.permissions.hiddenFromPlayers) {
+    const reveal = await confirmHoloDock({
+      title: hdT("Reveal ship"),
+      content: `<p><strong>${escapeHtml(profile.name)}</strong> ${escapeHtml(hdT("is hidden from players. Reveal it and make it the active ship?"))}</p>`,
+      defaultYes: true
+    });
+    if (!reveal || !await updateProfilePermissions(profile.id, { hiddenFromPlayers: false })) return false;
+  }
+  await game.settings.set(MODULE_ID, SETTING_ACTIVE_SHIP, profile.id);
+  return true;
+}
+
+async function setShipFuel(profileId: string, value: number): Promise<ShipProfile | null> {
+  if (!requireGM("change ship fuel")) return null;
+  const profiles = clone(getProfileStore());
+  const profile = profiles[profileId];
+  if (!profile) return null;
+  profile.fuel = normalizeFuel({ ...profile.fuel, value: Math.max(0, normalizeNumber(value, profile.fuel.value)) });
+  await saveProfileStore(profiles);
+  return profile;
+}
+
+/** What Galaxy Map needs to know about the active ship. Fuel is null when the ship does not use it. */
+function getTravelShip(): any {
+  const ship = getActiveShip();
+  if (!ship || (!game.user?.isGM && ship.permissions.hiddenFromPlayers)) return null;
+  return {
+    id: ship.id,
+    name: ship.name,
+    miniature: ship.miniature,
+    miniatureRotation: ship.miniatureRotation,
+    fuel: ship.fuel.enabled ? { value: ship.fuel.value, max: ship.fuel.max } : null
+  };
+}
+
+async function spendTravelFuel(amount: number): Promise<boolean> {
+  const ship = getActiveShip();
+  if (!ship?.fuel.enabled || !(amount > 0)) return false;
+  return Boolean(await setShipFuel(ship.id, ship.fuel.value - amount));
+}
+
+let announcedTravelShip = "";
+/** Other modules redraw on this hook, so it only fires when something they can see has changed. */
+function announceTravelShip(): void {
+  const ship = getTravelShip();
+  const signature = JSON.stringify(ship);
+  if (signature === announcedTravelShip) return;
+  announcedTravelShip = signature;
+  Hooks.callAll(`${MODULE_ID}.travelShipChanged`, ship);
+}
+
 async function saveProfileStore(profiles: Record<string, ShipProfile>, options: { requireGm?: boolean } = {}): Promise<void> {
   if (options.requireGm !== false && !requireGM("save ship loadouts")) return;
   await game.settings.set(MODULE_ID, SETTING_PROFILES, profiles);
@@ -648,8 +818,8 @@ function getSelectedProfile(): ShipProfile | null {
   const profiles = getVisibleProfiles();
   if (!profiles.length) return null;
   if (!selectedProfileId || !profiles.some((profile) => profile.id === selectedProfileId)) {
-    const defaultProfileId = getDefaultProfileId();
-    selectedProfileId = profiles.some((profile) => profile.id === defaultProfileId) ? defaultProfileId : profiles[0].id;
+    const preferred = [getActiveShip()?.id, getDefaultProfileId()].find((id) => profiles.some((profile) => profile.id === id));
+    selectedProfileId = preferred ?? profiles[0].id;
     selectedEquipmentSlotId = "";
   }
   return profiles.find((profile) => profile.id === selectedProfileId) ?? null;
@@ -688,6 +858,7 @@ async function createProfile(): Promise<ShipProfile | null> {
   selectedProfileId = profile.id;
   selectedEquipmentSlotId = "";
   await setDefaultProfileId(profile.id);
+  if (Object.keys(profiles).length === 1) await setActiveShip(profile.id);
   return profile;
 }
 
@@ -698,10 +869,13 @@ async function updateProfileMetadata(profileId: string, metadata: Partial<ShipPr
   if (!existing) return null;
   const updated = normalizeProfile({
     ...existing,
-    name: metadata.name,
-    shipClass: metadata.shipClass,
-    image: metadata.image,
-    powerCapacity: metadata.powerCapacity,
+    name: metadata.name ?? existing.name,
+    shipClass: metadata.shipClass ?? existing.shipClass,
+    image: metadata.image ?? existing.image,
+    miniature: metadata.miniature ?? existing.miniature,
+    miniatureRotation: metadata.miniatureRotation ?? existing.miniatureRotation,
+    fuel: { ...existing.fuel, ...metadata.fuel },
+    powerCapacity: metadata.powerCapacity ?? existing.powerCapacity,
     permissions: existing.permissions,
     stats: existing.stats,
     slots: existing.slots
@@ -878,7 +1052,37 @@ function validateItemForSlot(slot: ShipSlot, item: any, equipment = getInstallEq
   return { ok: true };
 }
 
-async function confirmEquipmentInstall(slot: ShipSlot, item: any, willConvert: boolean, replacing = false): Promise<boolean> {
+function isInstalledElsewhere(itemUuid: string, profileId: string, slotId: string): boolean {
+  return getProfiles().some((profile) => profile.slots.some((slot) => slot.itemUuid === itemUuid
+    && (profile.id !== profileId || slot.id !== slotId)));
+}
+
+function isCompendiumItem(item: any): boolean {
+  return Boolean(item?.pack) || String(item?.uuid ?? "").startsWith("Compendium.");
+}
+
+/** Slots track power and damage on the Item itself, so every slot needs a world Item of its own. */
+async function createSlotCopy(item: any, equipment: ShipEquipmentData, resetState: boolean): Promise<any> {
+  const data = item.toObject();
+  delete data._id;
+  delete data.folder;
+  if (data.system?.container) data.system.container = null;
+  const copied = clone(equipment);
+  if (resetState) {
+    copied.durability.value = copied.durability.max;
+    Object.assign(copied.activation, { lastActivatedAt: 0, combatId: "", combatRound: 0 });
+  }
+  data.flags = {
+    ...data.flags,
+    [MODULE_ID]: { ...data.flags?.[MODULE_ID], [FLAG_SHIP_EQUIPMENT]: normalizeShipEquipmentData(copied) }
+  };
+  const copy = await item.constructor.create(data);
+  if (!copy) throw new Error("Foundry did not create the Item copy.");
+  await rememberCategory(copied.category);
+  return copy;
+}
+
+async function confirmEquipmentInstall(slot: ShipSlot, item: any, willConvert: boolean, replacing = false, copyNote = ""): Promise<boolean> {
   return confirmHoloDock({
     title: replacing ? "Replace Ship Equipment" : "Install Ship Equipment",
     content: `
@@ -889,6 +1093,7 @@ async function confirmEquipmentInstall(slot: ShipSlot, item: any, willConvert: b
             ? `Replace the current equipment in <strong>${escapeHtml(slot.label)}</strong> with <strong>${escapeHtml(item?.name ?? "this item")}</strong>?`
             : `Install <strong>${escapeHtml(item?.name ?? "this item")}</strong> into <strong>${escapeHtml(slot.label)}</strong>?`}</p>
           ${willConvert ? `<p class="hd-muted">This item will be converted into HoloDock ship equipment so it can be tracked by the ship.</p>` : `<p class="hd-muted">This item is already HoloDock ship equipment and will be assigned to this slot.</p>`}
+          ${copyNote ? `<p class="hd-muted">${escapeHtml(copyNote)}</p>` : ""}
         </div>
       </section>
     `,
@@ -926,19 +1131,37 @@ async function performEquipmentInstall(profileId: string, slotId: string, itemUu
   if (!compatibility.ok) {
     return { ok: false, message: compatibility.reason ?? "That item is not compatible with this ship slot." };
   }
-  if (!currentEquipment.enabled) {
-    const converted = await setShipEquipmentData(item, installEquipment, { requireGm: game.user?.isGM !== true ? false : undefined });
-    if (!converted?.enabled) return { ok: false, message: "That item could not be converted into ship equipment." };
+  const isDuplicate = isInstalledElsewhere(item.uuid, profileId, slotId);
+  let copy: any = null;
+  const cancel = async (message: string) => {
+    try {
+      await copy?.delete?.();
+    } catch (error) {
+      console.warn(`${MODULE_TITLE} | Failed to remove an unused Item copy`, error);
+    }
+    return { ok: false, message };
+  };
+  try {
+    if (isDuplicate || isCompendiumItem(item)) {
+      copy = await createSlotCopy(item, installEquipment, isDuplicate);
+    } else if (!currentEquipment.enabled) {
+      const converted = await setShipEquipmentData(item, installEquipment);
+      if (!converted?.enabled) return { ok: false, message: "That item could not be converted into ship equipment." };
+    }
+    const installed = copy ?? item;
+    const latest = getProfileStore();
+    const latestSlot = latest[profileId]?.slots.find((candidate) => candidate.id === slotId);
+    if (!latestSlot || latestSlot.itemUuid !== slot.itemUuid) return cancel("The slot changed while installing equipment.");
+    const currentCompatibility = validateItemForSlot(latestSlot, installed);
+    if (!currentCompatibility.ok) return cancel(currentCompatibility.reason ?? "The slot restrictions changed.");
+    latestSlot.itemUuid = installed.uuid;
+    await saveProfileStore(latest);
+    if (options.openEditor && !currentEquipment.enabled) window.setTimeout(() => openShipEquipmentDialog(installed), 50);
+    return { ok: true, message: `${copy ? "A copy of " : ""}${item.name ?? "Item"} ${copy ? "was " : ""}installed in ${normalizedSlot.label}.` };
+  } catch (error) {
+    console.warn(`${MODULE_TITLE} | Failed to install ship equipment`, error);
+    return cancel("That item could not be installed. Check the console for details.");
   }
-  const latest = getProfileStore();
-  const latestSlot = latest[profileId]?.slots.find((candidate) => candidate.id === slotId);
-  if (!latestSlot || latestSlot.itemUuid !== slot.itemUuid) return { ok: false, message: "The slot changed while installing equipment." };
-  const currentCompatibility = validateItemForSlot(latestSlot, item);
-  if (!currentCompatibility.ok) return { ok: false, message: currentCompatibility.reason ?? "The slot restrictions changed." };
-  latestSlot.itemUuid = item.uuid;
-  await saveProfileStore(latest);
-  if (options.openEditor && !currentEquipment.enabled) window.setTimeout(() => openShipEquipmentDialog(item), 50);
-  return { ok: true, message: `${item.name ?? "Item"} installed in ${normalizedSlot.label}.` };
 }
 
 function getPrimaryActiveGmId(): string {
@@ -1241,7 +1464,10 @@ async function equipItem(profileId: string, slotId: string, itemUuid: string): P
     ui.notifications?.warn?.(compatibility.reason ?? "That item is not compatible with this ship slot.");
     return false;
   }
-  const confirmed = await confirmEquipmentInstall(normalizeSlot(slot), item, !currentEquipment.enabled, isReplacing);
+  const copyNote = isInstalledElsewhere(item.uuid, profileId, slotId)
+    ? "This item is already installed in another slot, so HoloDock will create a separate copy with its own power and damage."
+    : isCompendiumItem(item) ? "HoloDock will create a world copy of this compendium item." : "";
+  const confirmed = await confirmEquipmentInstall(normalizeSlot(slot), item, !currentEquipment.enabled, isReplacing, copyNote);
   if (!confirmed) return false;
   if (!game.user?.isGM) return requestGmEquipmentInstall(profileId, slotId, itemUuid);
   const result = await performEquipmentInstall(profileId, slotId, itemUuid, { openEditor: true });
@@ -1323,16 +1549,14 @@ function getShipEquipmentStatus(equipment: ShipEquipmentData): string {
 
 function prepareShipEquipmentData(equipment: ShipEquipmentData): any {
   const durability = equipment.durability;
-  const { isBroken, isDamaged, value, max } = getDurabilityState(equipment);
+  const { isBroken, isCritical, isDamaged, isWorn, value, max, percent } = getDurabilityState(equipment);
   const isOffline = equipment.power.enabled && !equipment.power.online;
   const isNoPower = equipment.power.enabled && equipment.power.online && equipment.power.draw > 0 && equipment.power.allocated <= 0;
   const isUnderpowered = equipment.power.enabled && equipment.power.online && !isNoPower && equipment.power.allocated < equipment.power.draw;
-  const cooldownMs = Math.max(0, equipment.activation.cooldown) * 6000;
-  const cooldownReadyAt = equipment.activation.lastActivatedAt + cooldownMs;
-  const isCoolingDown = equipment.activation.enabled && cooldownMs > 0 && equipment.activation.lastActivatedAt > 0 && cooldownReadyAt > Date.now();
-  const cooldownRemaining = isCoolingDown ? Math.max(1, Math.ceil((cooldownReadyAt - Date.now()) / 6000)) : 0;
+  const { remaining: cooldownRemaining, readyAt: cooldownReadyAt } = getCooldownState(equipment.activation);
+  const isCoolingDown = equipment.activation.enabled && cooldownRemaining > 0;
   const noDurability = equipment.activation.durabilityCost > 0 && durability.enabled && value <= 0;
-  const isBlocked = isOffline || isNoPower || isUnderpowered || (equipment.activation.blockWhenBroken && isBroken) || noDurability;
+  const isBlocked = isOffline || isNoPower || isUnderpowered || (equipment.activation.blockWhenBroken && isBroken) || noDurability || isCoolingDown;
   return {
     ...equipment,
     tagsText: equipment.tags.join(", "),
@@ -1341,10 +1565,14 @@ function prepareShipEquipmentData(equipment: ShipEquipmentData): any {
       ...durability,
       value,
       max,
-      state: isBroken ? "Broken" : isDamaged ? "Damaged" : "Intact",
+      state: isBroken ? "Broken" : isCritical ? "Critical" : isDamaged ? "Damaged" : "Operational",
       isBroken,
+      isCritical,
       isDamaged,
-      statusClass: isBroken || isDamaged ? "hd-metric-danger" : "hd-metric-ready"
+      isWorn,
+      percent: Math.round(percent),
+      canRepair: max > 0 && value < max,
+      statusClass: isBroken || isCritical ? "hd-metric-danger" : isDamaged ? "hd-metric-warning" : "hd-metric-ready"
     },
     power: {
       ...equipment.power,
@@ -1517,6 +1745,11 @@ function getShipDashboard(profile: { slots: any[]; power: ShipPowerBudget; stats
   const systems = profile.slots.filter((slot) => slot.item?.equipment?.enabled);
   const brokenSystems = systems.filter((slot) => slot.item.equipment.durability.isBroken).length;
   const damagedSystems = systems.filter((slot) => slot.item.equipment.durability.isDamaged).length;
+  const criticalSystems = systems.filter((slot) => slot.item.equipment.durability.isCritical).length;
+  const tracked = systems.filter((slot) => slot.item.equipment.durability.enabled && slot.item.equipment.durability.max > 0);
+  const integrityPercent = tracked.length
+    ? Math.round(tracked.reduce((total, slot) => total + slot.item.equipment.durability.percent, 0) / tracked.length)
+    : null;
   const powered = systems.filter((slot) => slot.item.equipment.power.enabled);
   const offlineSystems = powered.filter((slot) => slot.item.equipment.power.isOffline).length;
   const underpoweredSystems = powered.filter((slot) => {
@@ -1531,9 +1764,13 @@ function getShipDashboard(profile: { slots: any[]; power: ShipPowerBudget; stats
     condition,
     alerts,
     onlineSystems: powered.length - offlineSystems,
+    hasOfflineSystems: offlineSystems > 0 || underpoweredSystems > 0,
     poweredSystems: powered.length,
     brokenSystems,
     damagedSystems,
+    criticalSystems,
+    integrityPercent,
+    hasIntegrity: integrityPercent !== null,
     speed: prepareSpeedProfile(profile.stats),
     capacity: prepareCapacityProfile(profile.stats)
   };
@@ -1560,12 +1797,44 @@ function getSelectedEquipmentSlot(slots: any[]): any | null {
   return slots.find((slot) => slot.id === selectedEquipmentSlotId && slot.item) ?? null;
 }
 
+/**
+ * Reactor orb geometry (120x120 viewBox, core radius 46 around 60,60): the core glows at full output and a
+ * hatched "drawn" layer rises from the bottom to the share of output currently in use, topped by a wave.
+ */
+function prepareReactorOrb(power: ShipPowerBudget): any {
+  const fraction = power.hasCapacity ? Math.min(1, power.used / power.capacity) : 0;
+  const top = 14 + 92 * (1 - fraction);
+  const crests = Array.from({ length: 20 }, () => "t 10 0").join(" ");
+  const wave = `M -40 ${top.toFixed(2)} q 5 -2.6 10 0 ${crests}`;
+  return {
+    hasDraw: power.hasCapacity && power.used > 0,
+    drawPercent: Math.round(fraction * 100),
+    loadPercent: power.hasCapacity ? Math.round((100 * power.used) / power.capacity) : 0,
+    waveLine: wave,
+    waveFill: `${wave} V 120 H -40 Z`
+  };
+}
+
 function preparePowerGrid(slots: any[], power: ShipPowerBudget): any {
   const powered = slots.filter((slot) => slot.item?.equipment?.enabled && slot.item.equipment.power.enabled);
   const visible = Math.min(12, powered.length);
   const online = powered.filter((slot) => slot.item.equipment.power.online).length;
+  const allocated = powered.reduce((sum, slot) => sum + slot.item.equipment.power.allocated, 0);
   return {
-    allocated: powered.reduce((sum, slot) => sum + slot.item.equipment.power.allocated, 0),
+    allocated,
+    orb: prepareReactorOrb(power),
+    // Power reserved by systems that are switched off: it only counts once they come back online.
+    reserved: Math.max(0, allocated - power.used),
+    free: power.hasCapacity ? Math.max(0, power.capacity - power.used) : 0,
+    bus: powered
+      .filter((slot) => slot.item.equipment.power.online && slot.item.equipment.power.allocated > 0)
+      .map((slot) => ({
+        id: slot.id,
+        name: slot.item.name,
+        allocated: slot.item.equipment.power.allocated,
+        categoryKey: slot.categoryStyle?.key ?? getEquipmentCategoryStyle(slot.category).key,
+        pinStateClass: slot.pinStateClass
+      })),
     percent: power.hasCapacity ? Math.min(100, 100 * power.used / power.capacity) : 0,
     segments: Array.from({ length: visible }, (_, index) => {
       return { fill: Math.round(Math.max(0, Math.min(1, online * visible / powered.length - index)) * 100) };
@@ -1613,11 +1882,13 @@ async function prepareSlotForRender(slot: ShipSlot): Promise<any> {
     if (durability.isBroken) issues.push({ label: "Broken", tone: "critical" });
     if (power.enabled && power.draw > 0 && power.allocated === 0) issues.push({ label: "No power allocated", tone: "warning" });
     if (power.isUnderpowered) issues.push({ label: "Underpowered", tone: "warning" });
-    if (durability.isDamaged) issues.push({ label: "Damaged", tone: "damage" });
+    if (durability.isCritical) issues.push({ label: "Critical", tone: "critical" });
+    else if (durability.isDamaged) issues.push({ label: "Damaged", tone: "damage" });
     if (power.isOffline) issues.push({ label: "Offline", tone: "muted" });
   }
   const hasPowerWarning = issues.some((issue) => issue.tone === "warning");
   const pinState = durability.isBroken ? "is-broken"
+    : durability.isCritical ? "is-critical"
     : hasPowerWarning ? "is-underpowered"
     : durability.isDamaged ? "is-damaged"
     : power.isOffline ? "is-offline"
@@ -1625,7 +1896,7 @@ async function prepareSlotForRender(slot: ShipSlot): Promise<any> {
     : preparedEquipment.enabled ? "is-online" : "is-untagged";
   const statusNames = issues.map((issue) => hdT(issue.label));
   if (activation.isCoolingDown) statusNames.push(hdT("Cooling down"));
-  const stateSummary = statusNames.join(" · ") || hdT(preparedEquipment.enabled ? "Ready" : "Unconfigured");
+  const stateSummary = statusNames.join(" · ") || hdT(preparedEquipment.enabled ? "Operational" : "Unconfigured");
 
   return {
     ...preparedSlot,
@@ -1637,7 +1908,7 @@ async function prepareSlotForRender(slot: ShipSlot): Promise<any> {
       equipment: preparedEquipment
     },
     issues,
-    issuePriority: durability.isBroken ? 4 : hasPowerWarning ? 3 : durability.isDamaged ? 2 : power.isOffline ? 1 : 0,
+    issuePriority: durability.isBroken ? 5 : durability.isCritical ? 4 : hasPowerWarning ? 3 : durability.isDamaged ? 2 : power.isOffline ? 1 : 0,
     stateSummary,
     primaryState: statusNames[0] ?? stateSummary,
     pinStateClass: pinState
@@ -1648,6 +1919,7 @@ async function getRenderContext(): Promise<any> {
   const selectedProfile = getSelectedProfile();
   let preparedProfile: any = null;
   const isGM = game.user?.isGM === true;
+  const isEditing = isEditMode();
   let canEquip = isGM;
   let canActivateSystems = isGM;
   if (selectedProfile) {
@@ -1667,15 +1939,19 @@ async function getRenderContext(): Promise<any> {
       ...slot,
       categoryStyle: getEquipmentCategoryStyle(slot.category),
       projectionLabel: slot.item?.name ?? slot.label,
-      showAnchor: slot.hasAnchor && (slot.item || isGM),
+      showAnchor: slot.hasAnchor && (slot.item || isEditing),
       stateSummary: slot.stateSummary ?? hdT("Empty slot"),
       primaryState: slot.primaryState ?? slot.stateSummary ?? hdT("Empty slot"),
       pinStateClass: slot.pinStateClass ?? "is-empty",
       isSelectedEquipment: Boolean(selectedSlot && slot.id === selectedSlot.id)
     }));
-    const additionalStats = selectedProfile.stats.filter((stat) => !featuredStatIds.has(stat.id));
+    const additionalStats = selectedProfile.stats.filter((stat) => !featuredStatIds.has(stat.id)
+      // The gauge replaces the descriptive Fuel statistic that new ships start with.
+      && !(selectedProfile.fuel.enabled && stat.label.trim().toLowerCase() === "fuel"));
     preparedProfile = {
       ...selectedProfile,
+      isActiveShip: getActiveShip()?.id === selectedProfile.id,
+      fuelGauge: selectedProfile.fuel.enabled ? prepareFuel(selectedProfile.fuel) : null,
       slots: visualSlots,
       power,
       dashboard,
@@ -1684,18 +1960,28 @@ async function getRenderContext(): Promise<any> {
         .sort((left, right) => right.issuePriority - left.issuePriority),
       telemetry: [dashboard.speed, dashboard.capacity].map((stat) => {
         const detail = stat.metrics.find((metric: any) => metric.hasValue);
+        const metrics = stat.metrics.map((metric: any) => ({ ...metric, visible: isEditing || metric.hasValue }));
+        const showPrimary = isEditing || stat.hasValue;
         return {
           ...stat,
           displayValue: stat.hasValue || !detail ? stat.value : `${hdT(detail.label)} ${detail.value}`,
+          isUnset: !stat.hasValue && !detail,
           visible: isGM || stat.hasValue || Boolean(detail),
-          showPrimary: isGM || stat.hasValue,
-          metrics: stat.metrics.map((metric: any) => ({ ...metric, visible: isGM || metric.hasValue }))
+          showPrimary,
+          hasVisibleFields: showPrimary || metrics.some((metric: any) => metric.visible),
+          metrics
         };
       }),
       hasAlerts: power.isOverBudget || dashboard.alerts.length > 0,
       noticeCount: dashboard.alerts.length + Number(power.isOverBudget),
+      noticeLabel: dashboard.alerts.length + Number(power.isOverBudget) === 1 ? "System notice" : "System notices",
       urgentAlert: dashboard.alerts.find((slot) => slot.issuePriority >= 2),
       additionalStats,
+      showStatistics: additionalStats.length > 0 || isEditing,
+      poweredSlots: visualSlots.filter((slot) => slot.item?.equipment?.enabled && slot.item.equipment.power.enabled),
+      engineeringSystems: visualSlots
+        .filter((slot) => slot.item && (slot.item.missing || slot.item.equipment?.enabled))
+        .sort((left, right) => (right.issuePriority ?? 0) - (left.issuePriority ?? 0)),
       statPreview: additionalStats.filter((stat) => stat.value).slice(0, 2),
       equipmentCategories: prepareEquipmentCategories(visualSlots),
       selectedEquipmentSlot: visualSlots.find((slot) => slot.isSelectedEquipment),
@@ -1704,6 +1990,8 @@ async function getRenderContext(): Promise<any> {
   }
   return {
     canEdit: isGM,
+    isEditing,
+    canConfigure: isGM && (isEditing || selectedPage === "loadout"),
     canEquip,
     canActivateSystems,
     selectedProfile: preparedProfile,
@@ -1721,6 +2009,15 @@ async function getRenderContext(): Promise<any> {
 function hdT(label: string): string {
   const key = `HOLODOCK.${String(label).match(/[a-z0-9]+/gi)?.join("_").toLowerCase() ?? ""}`;
   return game.i18n?.has?.(key) ? game.i18n.localize(key) : String(label);
+}
+
+/** Edit mode is a GM's per-user preference: play mode shows verbs and pips, edit mode adds setup controls. */
+function isEditMode(): boolean {
+  return game.user?.isGM === true && game.user?.getFlag?.(MODULE_ID, "editMode") === true;
+}
+
+function prefersReducedMotion(): boolean {
+  return matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
 function getElement(app: any, html: any = null): HTMLElement | null {
@@ -1785,8 +2082,24 @@ function openShipConfiguration(profile: ShipProfile): void {
           </div>
         </div>
       </fieldset>
+      <fieldset><legend>${text("Miniature")}</legend>
+        <div class="hd-config-projection hd-config-miniature">
+          <div class="hd-miniature-preview"><img data-miniature-preview alt="${text("Miniature preview")}"></div>
+          <div class="hd-dialog-form">
+            <label>${text("Image path")}<input type="text" name="miniature" value="${escapeHtml(profile.miniature)}"></label>
+            <button type="button" class="hd-btn-config" data-browse-miniature>${text("Choose miniature")}</button>
+            <label>${text("Rotate until the nose points up")}<input type="range" min="0" max="359" step="1" name="miniatureRotation" value="${profile.miniatureRotation}"></label>
+          </div>
+        </div>
+        <small class="hd-muted">${text("Galaxy Map shows the active ship as this miniature. Top-down art works best.")}</small>
+      </fieldset>
       <fieldset><legend>${text("Vessel systems")}</legend>
         <label>${text("Reactor capacity")}<input type="number" min="0" step="1" name="powerCapacity" value="${profile.powerCapacity}"></label>
+        <label class="hd-check"><input type="checkbox" name="usesFuel" ${profile.fuel.enabled ? "checked" : ""}> ${text("This ship uses fuel")}</label>
+        <div class="hd-form-grid" data-fuel-fields>
+          <label>${text("Current fuel")}<input type="number" min="0" step="any" name="fuelValue" value="${profile.fuel.value}"></label>
+          <label>${text("Maximum fuel")}<input type="number" min="0" step="any" name="fuelMax" value="${profile.fuel.max}"></label>
+        </div>
       </fieldset>
       <fieldset><legend>${text("Management")}</legend>
         <button type="button" data-permissions class="hd-btn-config">${text("Player permissions")}</button>
@@ -1805,8 +2118,13 @@ function openShipConfiguration(profile: ShipProfile): void {
       save: {
         label: hdT("Save ship"),
         callback: (html) => {
-          const changes = Object.fromEntries(Object.entries(getFormValues(html))
+          const { usesFuel, fuelValue, fuelMax, ...values } = getFormValues(html);
+          const changes: Record<string, unknown> = Object.fromEntries(Object.entries(values)
             .filter(([field, value]) => value !== String(profile[field] ?? "")));
+          // Only send edited fuel fields: a trip may have burned fuel while this dialog was open.
+          const fuel = Object.fromEntries(Object.entries({ enabled: Boolean(usesFuel), value: Number(fuelValue), max: Number(fuelMax) })
+            .filter(([field, value]) => value !== profile.fuel[field]));
+          if (Object.keys(fuel).length) changes.fuel = fuel;
           if (Object.keys(changes).length) return updateProfileMetadata(profile.id, changes as Partial<ShipProfile>);
         }
       },
@@ -1826,6 +2144,28 @@ function openShipConfiguration(profile: ShipProfile): void {
         if (!input || typeof FilePicker === "undefined") return;
         new FilePicker({ type: "image", current: input.value, callback: (path) => { input.value = path; updatePreview(); } }).browse();
       });
+      const miniature = root?.querySelector<HTMLInputElement>("input[name=miniature]");
+      const rotation = root?.querySelector<HTMLInputElement>("input[name=miniatureRotation]");
+      const miniaturePreview = root?.querySelector<HTMLImageElement>("[data-miniature-preview]");
+      const updateMiniature = () => {
+        if (!miniature || !rotation || !miniaturePreview) return;
+        const path = miniature.value.trim();
+        miniaturePreview.hidden = !path;
+        if (path && miniaturePreview.getAttribute("src") !== path) miniaturePreview.src = path;
+        miniaturePreview.style.rotate = `${rotation.value}deg`;
+      };
+      miniature?.addEventListener("change", updateMiniature);
+      rotation?.addEventListener("input", updateMiniature);
+      root?.querySelector("[data-browse-miniature]")?.addEventListener("click", () => {
+        if (!miniature || typeof FilePicker === "undefined") return;
+        new FilePicker({ type: "image", current: miniature.value, callback: (path) => { miniature.value = path; updateMiniature(); } }).browse();
+      });
+      updateMiniature();
+      const usesFuel = root?.querySelector<HTMLInputElement>("input[name=usesFuel]");
+      const fuelFields = root?.querySelector<HTMLElement>("[data-fuel-fields]");
+      const updateFuelFields = () => { if (usesFuel && fuelFields) fuelFields.hidden = !usesFuel.checked; };
+      usesFuel?.addEventListener("change", updateFuelFields);
+      updateFuelFields();
       root?.querySelector("[data-permissions]")?.addEventListener("click", () => {
         const current = getProfile(profile.id);
         if (current) openPermissionsDialog(current);
@@ -2063,19 +2403,24 @@ function getShipEquipmentFormData(html: any): ShipEquipmentData {
       resourceCost: String(formData.get("activation.resourceCost") || ""),
       durabilityCost: normalizeNumber(formData.get("activation.durabilityCost"), 0),
       blockWhenBroken: getCheckbox(formData, "activation.blockWhenBroken"),
-      lastActivatedAt: 0
+      lastActivatedAt: 0,
+      combatId: "",
+      combatRound: 0
     },
     durability: {
       enabled: getCheckbox(formData, "durability.enabled"),
       value: normalizeNumber(formData.get("durability.value"), 0),
       max: normalizeNumber(formData.get("durability.max"), 0),
-      brokenAt: normalizeNumber(formData.get("durability.brokenAt"), 0)
+      brokenAt: normalizeNumber(formData.get("durability.brokenAt"), 0),
+      damagedBelow: normalizeNumber(formData.get("durability.damagedBelow"), DEFAULT_DAMAGED_BELOW),
+      criticalBelow: normalizeNumber(formData.get("durability.criticalBelow"), DEFAULT_CRITICAL_BELOW)
     },
     power: {
       enabled: getCheckbox(formData, "power.enabled"),
       draw: normalizeNumber(formData.get("power.draw"), 0),
       allocated: normalizeNumber(formData.get("power.allocated"), normalizeNumber(formData.get("power.draw"), 0)),
-      online: getCheckbox(formData, "power.online")
+      online: getCheckbox(formData, "power.online"),
+      autoOffline: false
     }
   };
 }
@@ -2094,8 +2439,8 @@ function openShipEquipmentDialog(item: any): void {
     .join("");
   const checked = (value: boolean) => value ? "checked" : "";
   const text = (label: string) => escapeHtml(hdT(label));
-  const input = (label: string, name: string, value: string | number, step = "any") => `<label>${text(label)}
-    <input ${typeof value === "number" ? `type="number" min="0" step="${step}"` : 'type="text"'} name="${name}" value="${escapeHtml(String(value))}">
+  const input = (label: string, name: string, value: string | number, step = "any", placeholder = "") => `<label>${text(label)}
+    <input ${typeof value === "number" ? `type="number" min="0" step="${step}"` : 'type="text"'} name="${name}" value="${escapeHtml(String(value))}"${placeholder ? ` placeholder="${text(placeholder)}"` : ""}>
   </label>`;
   const checkbox = (label: string, name: string, value: boolean) => `<label class="hd-check">
     <input type="checkbox" name="${name}" ${checked(value)}> ${text(label)}</label>`;
@@ -2131,7 +2476,7 @@ function openShipEquipmentDialog(item: any): void {
           <legend>${text("Capabilities")}</legend>
           ${checkbox("Can be activated", "activation.enabled", data.activation.enabled)}
           <div class="hd-form-grid" data-capability="activation">
-            ${input("Button label", "activation.label", data.activation.label)}
+            ${input("Button label", "activation.label", data.activation.label, "any", "Fire, Launch, Scan")}
             ${input("Resource cost", "activation.resourceCost", data.activation.resourceCost)}
             ${input("Cooldown (rounds)", "activation.cooldown", data.activation.cooldown)}
           </div>
@@ -2147,11 +2492,14 @@ function openShipEquipmentDialog(item: any): void {
           <summary>${text("Advanced equipment settings")}</summary>
           ${input("Tags", "tags", data.tags.join(", "))}
           <div class="hd-form-grid" data-capability="activation">
-            ${input("Action type", "activation.actionType", data.activation.actionType)}
             ${input("Durability cost", "activation.durabilityCost", data.activation.durabilityCost)}
             ${checkbox("Block activation when broken", "activation.blockWhenBroken", data.activation.blockWhenBroken)}
           </div>
-          <div data-capability="durability">${input("Broken at", "durability.brokenAt", data.durability.brokenAt)}</div>
+          <div class="hd-form-grid" data-capability="durability">
+            ${input("Broken at", "durability.brokenAt", data.durability.brokenAt)}
+            ${input("Damaged below (%)", "durability.damagedBelow", data.durability.damagedBelow, "1")}
+            ${input("Critical below (%)", "durability.criticalBelow", data.durability.criticalBelow, "1")}
+          </div>
           <div data-capability="power">
             ${input("Power allocation", "power.allocated", data.power.allocated, "1")}
             ${checkbox("Online", "power.online", data.power.online)}
@@ -2192,7 +2540,8 @@ function openShipEquipmentDialog(item: any): void {
           for (const key of capabilities) {
             const original = { ...data[key] };
             const changes = Object.fromEntries(Object.entries(edited[key]).filter(([field, value]) =>
-              field !== "lastActivatedAt" && original[field] !== value
+              // Keep runtime state and the stored action type; none of these have a field here.
+              !["lastActivatedAt", "combatId", "combatRound", "autoOffline", "actionType"].includes(field) && original[field] !== value
             ));
             if (Object.keys(changes).length) Object.assign(patch, { [key]: changes });
           }
@@ -2518,7 +2867,7 @@ function openShipCarousel(onSelect: (profileId: string) => void, onClose: () => 
           image.dataset.source = source;
           image.src = source;
         }
-        name.textContent = ship.name;
+        name.textContent = ship.id === getActiveShip()?.id ? `${ship.name} · ${hdT("Active ship")}` : ship.name;
       };
       for (const image of carousel.querySelectorAll("img")) {
         image.addEventListener("error", () => {
@@ -2648,6 +2997,10 @@ class HoloDockApp extends LegacyApplication {
   private focusState?: { name: string; value: string; inInspector: boolean; delta?: string };
   private revealInspector = false;
   private telemetrySelection = new Map<string, string>();
+  private bayKey = "";
+  private bayClosing = false;
+  private bayReturnFocus?: string[];
+  private bayListeners?: AbortController;
   private slotMenuListeners?: AbortController;
   private projectedShips = new Set<string>();
   private previousReactorFill?: string;
@@ -2706,7 +3059,7 @@ class HoloDockApp extends LegacyApplication {
     this.renderedProfileId = profileId;
     this.renderedPage = selectedPage;
     const state = this.viewState.get(`${profileId}/${selectedPage}`);
-    this.activateTelemetryPanels(element, profileId);
+    this.activateBay(element, profileId);
     if (state) {
       element.querySelectorAll<HTMLDetailsElement>("[data-hd-disclosure]").forEach((node) => {
         node.open = state.disclosures.has(node.dataset.hdDisclosure);
@@ -2744,11 +3097,14 @@ class HoloDockApp extends LegacyApplication {
       this.restoreShipPickerFocus = false;
     }
     restoreFocus?.focus({ preventScroll: true });
+    if (this.bayReturnFocus && !element.querySelector("[data-hd-bay]:not([hidden])")) this.focusBayReturn(element);
     if (this.revealInspector) {
       this.revealInspector = false;
       const inspector = element.querySelector<HTMLElement>(".hd-inspector");
       const workspace = element.querySelector<HTMLElement>(".hd-workspace");
-      if (inspector && workspace && inspector.getBoundingClientRect().top > workspace.getBoundingClientRect().bottom - 120) {
+      // The Overview bay sits beside the workspace, so only in-flow inspectors need scrolling into view.
+      if (inspector && workspace && !inspector.closest("[data-hd-bay]")
+        && inspector.getBoundingClientRect().top > workspace.getBoundingClientRect().bottom - 120) {
         inspector.scrollIntoView({ block: "start" });
       }
     }
@@ -2778,6 +3134,7 @@ class HoloDockApp extends LegacyApplication {
         if (!HOLODOCK_PAGES.some((candidate) => candidate.id === page)) return;
         this.linkingSlotId = "";
         this.returnToLoadout = false;
+        if (button.closest("[data-hd-bay]")) this.telemetrySelection.delete(profileId);
         selectedPage = page;
         if (button.dataset.hdPageMode) engineeringMode = button.dataset.hdPageMode;
         this.requestRender();
@@ -2816,6 +3173,8 @@ class HoloDockApp extends LegacyApplication {
           const created = await createProfile();
           if (created) openShipConfiguration(created);
         }
+        if (action === "set-active-ship" && profile) await setActiveShip(profile.id);
+        if (action === "refuel" && profile) await setShipFuel(profile.id, profile.fuel.max);
         if (action === "configure-profile" && profile) openShipConfiguration(profile);
         if (action === "create-slot") openSlotDialog();
         if (action === "create-stat") openStatDialog();
@@ -2851,6 +3210,12 @@ class HoloDockApp extends LegacyApplication {
           value: input.value
         });
       });
+    });
+
+    element.querySelector<HTMLInputElement>("[data-hd-fuel-value]")?.addEventListener("change", async (event) => {
+      const input = event.currentTarget as HTMLInputElement;
+      if (input.value.trim() === "" || !input.checkValidity()) return this.requestRender();
+      await setShipFuel(profileId, Number(input.value));
     });
 
     element.querySelectorAll<HTMLElement>("[data-hd-unset-stat]").forEach((button) => {
@@ -2931,7 +3296,7 @@ class HoloDockApp extends LegacyApplication {
           const result = await activateEquipment(item, { profile, slot });
           if (result.blocked || !result.ok) ui.notifications?.warn?.(result.message);
           else {
-            if (result.stateSaved && result.handled) {
+            if (result.stateSaved) {
               this.activationFeedback = { profileId, slotId, expiresAt: Date.now() + 1400 };
             }
             if (!result.stateSaved) ui.notifications?.warn?.(hdT("Activation state could not be saved"));
@@ -2946,6 +3311,14 @@ class HoloDockApp extends LegacyApplication {
         }
       });
     });
+
+    element.querySelector<HTMLButtonElement>("[data-hd-edit-mode]")?.addEventListener("click", async () => {
+      if (!game.user?.isGM) return;
+      await game.user.setFlag(MODULE_ID, "editMode", !isEditMode());
+      this.requestRender();
+    });
+
+    this.activateIntegrityActions(element);
 
     element.querySelectorAll("[data-hd-durability-adjust]").forEach((button) => {
       button.addEventListener("click", async (event) => {
@@ -3020,17 +3393,19 @@ class HoloDockApp extends LegacyApplication {
         range?.setAttribute("aria-valuetext", `${value} / ${required}`);
       };
       paint(Number(track.dataset.hdPowerTrack));
-      if (!input || !range) return;
+      if (!range) return;
+      // Play mode has no exact field: the pips themselves commit.
       const commit = async () => {
         if (!game.user?.isGM) return;
-        const value = normalizePowerUnits(input.value);
+        const value = normalizePowerUnits(input ? input.value : range.value);
         max = Math.max(max, value);
-        input.value = String(value);
+        if (input) input.value = String(value);
         range.max = String(max);
-        range.value = input.value;
+        range.value = String(value);
         paint(value);
 
-        const slot = getProfile(this.renderedProfileId)?.slots.find((candidate) => candidate.id === input.dataset.hdPowerAllocation);
+        const slotId = input?.dataset.hdPowerAllocation ?? range.dataset.hdPowerSlot;
+        const slot = getProfile(this.renderedProfileId)?.slots.find((candidate) => candidate.id === slotId);
         const item = await resolveItem(slot?.itemUuid ?? "");
         if (!item) {
           ui.notifications?.warn?.("That ship equipment could not be found.");
@@ -3038,16 +3413,16 @@ class HoloDockApp extends LegacyApplication {
         }
         await updateShipEquipmentPowerAllocation(item, value);
       };
-      input.addEventListener("change", commit);
+      input?.addEventListener("change", commit);
       range.addEventListener("input", () => {
-        input.value = range.value;
+        if (input) input.value = range.value;
         paint(range.valueAsNumber);
       });
       range.addEventListener("change", () => {
-        input.value = range.value;
+        if (input) input.value = range.value;
         void commit();
       });
-      input.addEventListener("keydown", (event) => {
+      input?.addEventListener("keydown", (event) => {
         if (!["ArrowUp", "ArrowDown"].includes(event.key)) return;
         event.preventDefault();
         const current = normalizePowerUnits(input.value, Number(track.dataset.hdPowerTrack));
@@ -3085,29 +3460,294 @@ class HoloDockApp extends LegacyApplication {
     this.updateCooldown(element);
   }
 
-  private activateTelemetryPanels(element: HTMLElement, profileId: string): void {
-    const cards = [...element.querySelectorAll<HTMLButtonElement>("[data-hd-telemetry]")];
-    const panels = [...element.querySelectorAll<HTMLElement>("[data-hd-telemetry-panel]")];
-    const show = (key = "", reveal = false) => {
-      for (const card of cards) card.setAttribute("aria-expanded", String(card.dataset.hdTelemetry === key));
-      for (const panel of panels) {
-        panel.hidden = panel.dataset.hdTelemetryPanel !== key;
-        if (panel.hidden || !reveal) continue;
-        panel.scrollIntoView({ block: "nearest" });
-        if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
-          panel.animate([{ opacity: .35, transform: "translateY(-4px)" }, { opacity: 1, transform: "translateY(0)" }],
-            { duration: 150, easing: "ease-out" });
+  /** Hit and Repair open a small amount field on the system, so the GM never has to do the subtraction. */
+  private activateIntegrityActions(element: HTMLElement): void {
+    element.querySelectorAll<HTMLButtonElement>("[data-hd-integrity-action]").forEach((button) => {
+      const metric = button.closest<HTMLElement>(".hd-integrity-metric");
+      const form = metric?.querySelector<HTMLFormElement>("[data-hd-integrity-form]");
+      const amount = form?.querySelector<HTMLInputElement>("input[name=amount]");
+      const label = form?.querySelector<HTMLElement>("[data-hd-integrity-form-label]");
+      if (!form || !amount || !label) return;
+      button.addEventListener("click", () => {
+        const action = button.dataset.hdIntegrityAction;
+        const value = normalizeNumber(button.dataset.hdIntegrityValue, 0);
+        const max = normalizeNumber(button.dataset.hdIntegrityMax, 0);
+        if (!form.hidden && form.dataset.hdIntegrityMode === action) {
+          form.hidden = true;
+          return;
+        }
+        form.dataset.hdIntegrityMode = action;
+        form.hidden = false;
+        label.textContent = hdT(action === "hit" ? "Damage" : "Repair by");
+        amount.max = action === "repair" ? String(Math.max(1, max - value)) : String(Math.max(1, value));
+        amount.value = String(action === "repair" ? Math.max(1, max - value) : Math.max(1, Math.ceil(max / 10)));
+        metric.querySelectorAll("[data-hd-integrity-action]").forEach((candidate) => {
+          candidate.setAttribute("aria-expanded", String(candidate === button));
+        });
+        amount.focus();
+        amount.select();
+      });
+    });
+    element.querySelectorAll<HTMLFormElement>("[data-hd-integrity-form]").forEach((form) => {
+      const close = () => {
+        form.hidden = true;
+        form.closest(".hd-integrity-metric")?.querySelectorAll("[data-hd-integrity-action]").forEach((candidate) => {
+          candidate.setAttribute("aria-expanded", "false");
+        });
+      };
+      form.querySelector("[data-hd-integrity-cancel]")?.addEventListener("click", close);
+      form.addEventListener("keydown", (event) => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+      });
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        if (!game.user?.isGM) return;
+        const slot = getProfile(this.renderedProfileId)?.slots.find((candidate) => candidate.id === form.dataset.hdIntegrityForm);
+        const item = await resolveItem(slot?.itemUuid ?? "");
+        if (!item) {
+          ui.notifications?.warn?.("That ship equipment could not be found.");
+          return;
+        }
+        const equipment = getShipEquipmentData(item);
+        if (!equipment.enabled || !equipment.durability.enabled) return;
+        const amount = Math.max(0, normalizeNumber((form.elements.namedItem("amount") as HTMLInputElement).value, 0));
+        const sign = form.dataset.hdIntegrityMode === "repair" ? 1 : -1;
+        close();
+        await updateShipEquipmentDurability(item, equipment.durability.value + sign * amount);
+      });
+    });
+  }
+
+  /**
+   * The Overview side bay holds one detail view at a time: a telemetry panel or the equipment inspector.
+   * It is part of the window, so Foundry's drag moves it along. It unfolds only when it opens, not on re-render.
+   */
+  private activateBay(element: HTMLElement, profileId: string): void {
+    this.bayListeners?.abort();
+    this.bayListeners = undefined;
+    const app = element.matches(".hd-app") ? element : element.querySelector<HTMLElement>(".hd-app");
+    const bay = app?.querySelector<HTMLElement>("[data-hd-bay]");
+    if (!app || !bay) {
+      this.bayKey = "";
+      this.updateBayClip();
+      return;
+    }
+    const listeners = new AbortController();
+    this.bayListeners = listeners;
+    const events = { signal: listeners.signal };
+    const cards = [...app.querySelectorAll<HTMLButtonElement>("[data-hd-telemetry]")];
+    const panels = [...bay.querySelectorAll<HTMLElement>("[data-hd-telemetry-panel]")];
+    const equipment = bay.querySelector<HTMLElement>("[data-hd-bay-equipment]");
+    const kicker = bay.querySelector<HTMLElement>("[data-hd-bay-kicker]");
+    if (equipment) this.telemetrySelection.delete(profileId);
+
+    const apply = (telemetry: string, animate: boolean) => {
+      for (const card of cards) card.setAttribute("aria-expanded", String(!equipment && card.dataset.hdTelemetry === telemetry));
+      for (const panel of panels) panel.hidden = Boolean(equipment) || panel.dataset.hdTelemetryPanel !== telemetry;
+      const active = equipment ?? panels.find((panel) => !panel.hidden);
+      const key = equipment ? `equipment:${equipment.dataset.hdBayEquipment}` : active ? `telemetry:${telemetry}` : "";
+      const wasOpen = Boolean(this.bayKey);
+      if (kicker) kicker.textContent = active?.dataset.hdBayKickerText ?? "";
+      bay.hidden = !key;
+      app.toggleAttribute("data-hd-bay-open", Boolean(key));
+      if (!key) this.updateBayClip();
+      if (key) {
+        this.updateBaySide();
+        if (animate && !prefersReducedMotion()) {
+          if (!wasOpen) this.unfoldBay(bay);
+          else if (key !== this.bayKey) {
+            bay.querySelector<HTMLElement>(".hd-bay-body")?.animate(
+              [{ opacity: .3, transform: "translateY(-4px)" }, { opacity: 1, transform: "none" }],
+              { duration: 160, easing: "ease-out" }
+            );
+          }
         }
       }
-      if (key) this.telemetrySelection.set(profileId, key);
-      else this.telemetrySelection.delete(profileId);
+      this.bayKey = key;
     };
-    if (!cards.length) return;
-    const selection = this.telemetrySelection.get(profileId);
-    show(cards.some((card) => card.dataset.hdTelemetry === selection) ? selection : "");
+
+    const stored = this.telemetrySelection.get(profileId) ?? "";
+    apply(cards.some((card) => card.dataset.hdTelemetry === stored) ? stored : "", true);
+
     for (const card of cards) card.addEventListener("click", () => {
-      show(card.getAttribute("aria-expanded") === "true" ? "" : card.dataset.hdTelemetry, true);
-    });
+      const key = card.dataset.hdTelemetry ?? "";
+      if (card.getAttribute("aria-expanded") === "true") {
+        void this.closeBay();
+        return;
+      }
+      this.telemetrySelection.set(profileId, key);
+      this.bayReturnFocus = [`[data-hd-telemetry="${key}"]`];
+      if (equipment) {
+        // Swap the inspector for this panel. The render keeps the bay open and cross-fades its contents.
+        selectedEquipmentSlotId = "";
+        this.requestRender();
+        return;
+      }
+      apply(key, true);
+    }, events);
+
+    bay.querySelector("[data-hd-bay-close]")?.addEventListener("click", () => void this.closeBay(), events);
+    // Capture on window so Escape folds the bay before Foundry's keybinding closes the whole window,
+    // even when focus fell back to the page after a click on a non-focusable part of the bay.
+    window.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || bay.hidden || !bay.isConnected || this.linkingSlotId || event.defaultPrevented) return;
+      const host = getElement(this);
+      const target = event.target instanceof Node ? event.target : null;
+      const inHoloDock = Boolean(host && target && host.contains(target));
+      // A small form inside the bay (Hit or Repair amount) closes first.
+      if (target instanceof Element && target.closest("[data-hd-integrity-form]")) return;
+      const unfocused = !target || target === document.body || target === document.documentElement;
+      if (!inHoloDock && !(unfocused && (ui.activeWindow ?? this) === this)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      void this.closeBay();
+    }, { ...events, capture: true });
+    window.addEventListener("resize", () => this.updateBaySide(), events);
+    const resize = new ResizeObserver(() => this.updateBayClip());
+    resize.observe(bay);
+    listeners.signal.addEventListener("abort", () => resize.disconnect());
+  }
+
+  /**
+   * The window keeps its corner-cut clip-path, which also hides anything Foundry or a skin paints on the
+   * window's square box. While the bay is attached outside, the clip grows a strip around the bay.
+   */
+  private updateBayClip(): void {
+    const element = getElement(this);
+    if (!element) return;
+    const app = element.querySelector<HTMLElement>(".hd-app");
+    const bay = app?.querySelector<HTMLElement>("[data-hd-bay]");
+    const side = app?.dataset.hdBaySide;
+    if (!bay || bay.hidden || (side !== "start" && side !== "end")) {
+      element.style.removeProperty("clip-path");
+      return;
+    }
+    const width = element.offsetWidth;
+    const height = element.offsetHeight;
+    const cut = Number.parseFloat(getComputedStyle(element).getPropertyValue("--hd-window-cut")) || 18;
+    const host = element.getBoundingClientRect();
+    const box = bay.getBoundingClientRect();
+    const shadow = 56;
+    const top = Math.max(cut, box.top - host.top - shadow);
+    const bottom = Math.min(height - cut, box.bottom - host.top + shadow);
+    const at = (x: number, y: number) => `${Math.round(x)}px ${Math.round(y)}px`;
+    const corners = {
+      top: [at(cut, 0), at(width - cut, 0), at(width, cut)],
+      right: [at(width, height - cut), at(width - cut, height), at(cut, height), at(0, height - cut)],
+      left: [at(0, cut)]
+    };
+    const points = side === "end"
+      ? (() => {
+        const outer = box.right - host.left + shadow;
+        return [...corners.top, at(width, top), at(outer, top), at(outer, bottom), at(width, bottom), ...corners.right, ...corners.left];
+      })()
+      : (() => {
+        const outer = box.left - host.left - shadow;
+        return [...corners.top, ...corners.right, at(0, bottom), at(outer, bottom), at(outer, top), at(0, top), ...corners.left];
+      })();
+    element.style.clipPath = `polygon(${points.join(", ")})`;
+  }
+
+  /** Attach the bay to whichever window edge has room on screen, or lay it over the window when neither does. */
+  private updateBaySide(): void {
+    const element = getElement(this);
+    const app = element?.querySelector<HTMLElement>(".hd-app");
+    const bay = app?.querySelector<HTMLElement>("[data-hd-bay]");
+    if (!element || !app || !bay || bay.hidden) {
+      this.updateBayClip();
+      return;
+    }
+    const style = getComputedStyle(app);
+    const reach = (Number.parseFloat(style.getPropertyValue("--hd-bay-width")) || 340)
+      + (Number.parseFloat(style.getPropertyValue("--hd-bay-gap")) || 10);
+    const rect = element.getBoundingClientRect();
+    const margin = 6;
+    const fitsEnd = rect.right + reach <= window.innerWidth - margin;
+    const fitsStart = rect.left - reach >= margin;
+    const current = app.dataset.hdBaySide;
+    const side = current === "start" && fitsStart ? "start" : fitsEnd ? "end" : fitsStart ? "start" : "inset";
+    if (side !== current) app.dataset.hdBaySide = side;
+    this.updateBayClip();
+  }
+
+  private unfoldBay(bay: HTMLElement): void {
+    const side = bay.closest<HTMLElement>(".hd-app")?.dataset.hdBaySide ?? "end";
+    const shell = bay.querySelector<HTMLElement>(".hd-bay-shell");
+    const struts = bay.querySelector<HTMLElement>(".hd-bay-struts");
+    const hidden = side === "start" ? "inset(0 0 0 100%)" : side === "end" ? "inset(0 100% 0 0)" : "inset(0 0 100% 0)";
+    for (const animation of bay.getAnimations({ subtree: true })) animation.cancel();
+    struts?.animate([{ transform: "scaleX(0)" }, { transform: "scaleX(1)" }], { duration: 120, easing: "ease-out" });
+    shell?.animate(
+      [{ clipPath: hidden, opacity: .4 }, { clipPath: "inset(0 0 0 0)", opacity: 1 }],
+      { duration: 260, delay: 70, easing: "cubic-bezier(.2,.8,.2,1)", fill: "backwards" }
+    );
+  }
+
+  /** Returns the fold animations. They hold their end state until cancelled, so cancel them once the bay is hidden. */
+  private async foldBay(bay: HTMLElement): Promise<Animation[]> {
+    if (bay.hidden || prefersReducedMotion()) return [];
+    const side = bay.closest<HTMLElement>(".hd-app")?.dataset.hdBaySide ?? "end";
+    const hidden = side === "start" ? "inset(0 0 0 100%)" : side === "end" ? "inset(0 100% 0 0)" : "inset(0 0 100% 0)";
+    const shell = bay.querySelector<HTMLElement>(".hd-bay-shell");
+    const struts = bay.querySelector<HTMLElement>(".hd-bay-struts");
+    const animations = [
+      shell?.animate([{ clipPath: "inset(0 0 0 0)", opacity: 1 }, { clipPath: hidden, opacity: .3 }],
+        { duration: 170, easing: "ease-in", fill: "forwards" }),
+      struts?.animate([{ transform: "scaleX(1)" }, { transform: "scaleX(0)" }],
+        { duration: 90, delay: 120, easing: "ease-in", fill: "forwards" })
+    ].filter(Boolean);
+    await Promise.all(animations.map((animation) => animation.finished.catch(() => undefined)));
+    return animations;
+  }
+
+  private async closeBay(): Promise<void> {
+    const app = getElement(this)?.querySelector<HTMLElement>(".hd-app");
+    const bay = app?.querySelector<HTMLElement>("[data-hd-bay]");
+    if (!app || !bay || this.bayClosing) return;
+    this.bayClosing = true;
+    let folded: Animation[] = [];
+    try {
+      folded = await this.foldBay(bay);
+    } finally {
+      this.bayClosing = false;
+    }
+    const profileId = getSelectedProfile()?.id ?? "";
+    this.telemetrySelection.delete(profileId);
+    const equipment = bay.querySelector<HTMLElement>("[data-hd-bay-equipment]")?.dataset.hdBayEquipment;
+    this.bayKey = "";
+    if (equipment) {
+      this.bayReturnFocus = [`[data-hd-callout="${equipment}"]:not([hidden])`, `[data-hd-anchor-slot="${equipment}"]`, "[data-hd-equipment-select]"];
+      selectedEquipmentSlotId = "";
+      this.requestRender();
+      return;
+    }
+    bay.hidden = true;
+    for (const animation of folded) animation.cancel();
+    app.removeAttribute("data-hd-bay-open");
+    app.querySelectorAll("[data-hd-telemetry]").forEach((card) => card.setAttribute("aria-expanded", "false"));
+    this.updateBayClip();
+    this.focusBayReturn(app);
+  }
+
+  private focusBayReturn(app: HTMLElement): void {
+    const selectors = this.bayReturnFocus;
+    this.bayReturnFocus = undefined;
+    for (const selector of selectors ?? []) {
+      const target = app.querySelector<HTMLElement>(selector);
+      if (target) {
+        target.focus({ preventScroll: true });
+        return;
+      }
+    }
+  }
+
+  setPosition(position = {}) {
+    const result = super.setPosition(position);
+    this.updateBaySide();
+    return result;
   }
 
   private activateSlotMenus(element: HTMLElement): void {
@@ -3309,7 +3949,7 @@ class HoloDockApp extends LegacyApplication {
         }
       };
       for (const control of [pin, callout].filter(Boolean)) {
-        if (game.user?.isGM) {
+        if (isEditMode()) {
           this.activateProjectionDrag(control, map, element, profileId, slotId, (moved) => {
             draggedControl = moved ? control : null;
           });
@@ -3562,6 +4202,9 @@ class HoloDockApp extends LegacyApplication {
     }
     window.clearTimeout(this.cooldownTimer);
     this.slotMenuListeners?.abort();
+    this.bayListeners?.abort();
+    this.bayListeners = undefined;
+    this.bayKey = "";
     this.linkResizeObserver?.disconnect();
     this.linkResizeObserver = undefined;
     holodockApp = null;
@@ -3591,7 +4234,26 @@ function registerSettings(): void {
     config: false,
     type: Object,
     default: {},
-    onChange: refreshOpenApp
+    onChange: () => {
+      refreshOpenApp();
+      announceTravelShip();
+    }
+  });
+
+  game.settings.register(MODULE_ID, SETTING_ACTIVE_SHIP, {
+    name: "HoloDock Active Ship",
+    hint: "The ship the party is using.",
+    scope: "world",
+    config: false,
+    type: String,
+    default: "",
+    onChange: () => {
+      // Everyone moves to the new active ship. They can still switch to another one afterwards.
+      selectedProfileId = "";
+      selectedEquipmentSlotId = "";
+      refreshOpenApp();
+      announceTravelShip();
+    }
   });
 
   game.settings.register(MODULE_ID, SETTING_CATEGORIES, {
@@ -3629,6 +4291,11 @@ function registerApi(): void {
     open: openHoloDock,
     getProfiles,
     getProfile,
+    getActiveShip,
+    setActiveShip,
+    setShipFuel,
+    getTravelShip,
+    spendTravelFuel,
     createProfile,
     updateProfileMetadata,
     updateProfilePermissions,
@@ -3722,6 +4389,7 @@ Hooks.once("init", async () => {
 
 Hooks.once("ready", () => {
   registerApi();
+  announceTravelShip();
   registerSocketHandlers();
   const refreshInstalledItem = (item) => {
     const uuid = item?.uuid;
@@ -3732,6 +4400,10 @@ Hooks.once("ready", () => {
   Hooks.on("updateItem", refreshInstalledItem);
   Hooks.on("deleteItem", refreshInstalledItem);
   Hooks.on("createItem", refreshInstalledItem);
+  Hooks.on("updateCombat", (_combat, changes) => {
+    if (changes?.round !== undefined) refreshOpenApp();
+  });
+  Hooks.on("deleteCombat", refreshOpenApp);
   Hooks.on("getApplicationHeaderButtons", addItemSheetHeaderButton);
   Hooks.on("getApplicationV1HeaderButtons", addItemSheetHeaderButton);
   Hooks.on("getDocumentSheetHeaderButtons", addItemSheetHeaderButton);
