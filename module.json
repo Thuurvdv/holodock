@@ -2,7 +2,7 @@
   "id": "holodock",
   "title": "HoloDock",
   "description": "A system-agnostic ship loadout overview for HoloSuite.",
-  "version": "1.0.1",
+  "version": "2.0.0",
   "authors": [
     {
       "name": "Mage Tower Studios",
@@ -22,7 +22,7 @@
     "styles/holosuite-tokens.css",
     "styles/holodock.css"
   ],
-  "url": "https://github.com/Thuurvdv/MageTowerFoundryModules/tree/main/holodock",
+  "url": "https://github.com/Thuurvdv/holodock",
   "manifest": "",
   "download": "",
   "license": "GPL-3.0-or-later",
@@ -34,5 +34,12 @@
         "type": "module"
       }
     ]
-  }
+  },
+  "languages": [
+    {
+      "lang": "en",
+      "name": "English",
+      "path": "lang/en.json"
+    }
+  ]
 }

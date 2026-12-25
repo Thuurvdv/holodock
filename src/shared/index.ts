@@ -6,5 +6,6 @@ export interface HoloSuiteAppRegistration {
   playerVisible?: boolean;
   description?: string;
   featureId?: string;
+  brandingInApp?: boolean;
   open: () => unknown | Promise<unknown>;
 }
